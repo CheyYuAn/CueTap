@@ -20,6 +20,7 @@ Use tests/html-demo.json: 38, 38, and 39 actions, ending in hello, world, and cu
 1. Click Launch at Login and confirm the badge turns On and `~/Library/LaunchAgents/com.cuetap.agent.plist` exists. No second cuetap process may start at that moment.
 2. Log out and back in: exactly one CueTap must be running, from the path recorded in the property list.
 3. Click it again, confirm the badge turns Off and the file is gone, and that the running process keeps working.
+4. Switch it on, then edit the property list so its program path names a file that does not exist. Reopen the menu: the badge must read Off and `cuetap doctor` must report a `login_item` warning. Quit and start CueTap: the property list must be rewritten for the running executable and the badge must read On again. With a Homebrew installation the recorded path must be the `bin` link, not a versioned `Cellar` directory.
 
 ## Three positions
 
@@ -35,5 +36,7 @@ Use tests/html-demo.json: 38, 38, and 39 actions, ending in hello, world, and cu
 Repeat the three segments in three empty files, then with the second file in another editor application. Navigate with ordinary mouse clicks while waiting. Advance-click only inside the intended text area. Waiting allows application changes; switching applications while actually playing still cancels the whole demo.
 
 Change the advance shortcut with cuetap advance set option+click while Off. Test exact matching and restart persistence, then restore cmd+click. Test toggle-off while waiting and while releasing an advance click. Re-enable and confirm segment 1 starts from zero. No stuck Command/Shift, leaked key-up, or repeated segment transition is acceptable.
+
+With the demo Off, drag windows, select text by dragging and Command-click links in several applications for a while: all of it must behave exactly as it does without CueTap running, and `cuetap load` must still be refused while the left button is held down. Turn the demo on while holding the left button, release it, and confirm the next advance click still works.
 
 This document is a procedure, not a claim that human editor acceptance has passed. Native automated tests consume test events before they reach user documents; they cannot prove every editor's click behavior.
