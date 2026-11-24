@@ -22,7 +22,16 @@ xcodebuild -project CueTap.xcodeproj -scheme CueTap -configuration Debug \
     -quiet build-for-testing
 
 if [[ "$mode" == --unit ]]; then
-    xcrun xctest -XCTest DemoControllerTests,DemoScriptTests,CommandOptionsTests,ConfigurationCLITests,DemoInputSourceTests,DemoHotkeyTests,RuntimeSettingsTests,MultiSegmentTests,ConfigurationStoreTests,ConfigurationCommandsTests,DoctorTests,CompletionLockTests,EditorRulesTests,VirtualEditorTests,KeystrokeCompilerTests,TextDiffTests,CompileCLITests build/products/Debug/CueTapTests.xctest \
+    # Every test class in tests/ runs here except the ones that drive the real keyboard, so a new
+    # class is picked up without being added to a list.
+    native='KeyboardOutputTests|KeyboardSessionIntegrationTests|AgentControlIntegrationTests'
+    classes="$(/usr/bin/sed -nE 's/^(final )?class ([A-Za-z0-9_]+): XCTestCase.*/\2/p' "$tests_root"/*.swift \
+        | /usr/bin/grep -vE "^($native)\$" | /usr/bin/sort | /usr/bin/paste -sd, -)"
+    if [[ -z "$classes" ]]; then
+        printf 'No unit test classes found in %s.\n' "$tests_root" >&2
+        exit 2
+    fi
+    xcrun xctest -XCTest "$classes" build/products/Debug/CueTapTests.xctest \
         2>&1 | tee build/unit-test-output.log
 else
     if pgrep -x cuetap >/dev/null; then
