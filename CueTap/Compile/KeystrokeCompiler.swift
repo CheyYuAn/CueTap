@@ -90,19 +90,23 @@ struct KeystrokeCompiler {
         var actionCount = 0
         var done = false
         private var startNewText = true
+        private let lastNewline: Int
 
         init(profile: EditorProfile, characters: [Character], analysis: SourceLexer.Analysis) {
             editor = VirtualEditor(profile: profile)
             self.characters = characters
             self.analysis = analysis
+            lastNewline = characters.lastIndex(of: "\n") ?? -1
         }
 
         /// True when everything from this target position on is already in the editor after the cursor
         /// and continues onto later lines. Pending closers on the current line are still stepped over,
         /// the way a person finishes the line; only travel to lines that need no typing is skipped.
         func finished(from position: Int) -> Bool {
-            guard position < characters.count, characters[position...].contains("\n") else { return false }
-            return editor.remainder == String(characters[position...])
+            guard position < characters.count, position <= lastNewline else { return false }
+            // Compared in place: this runs for every line and every closing symbol, and the rest of
+            // the target is far longer than what the editor holds after the cursor.
+            return editor.remainder.elementsEqual(characters[position...])
         }
 
         mutating func emitCharacter(_ character: Character) {
@@ -238,6 +242,12 @@ struct KeystrokeCompiler {
                 for character in target { emitCharacter(character) }
                 return
             }
+            // Tab and Backspace move in whole indentation steps, so a target indented by anything else
+            // is out of reach; nearly always the file uses another width than the profile assumes.
+            let size = editor.profile.tabSize
+            if editor.profile.insertSpaces, !target.contains("\t"), target.count % size != 0 {
+                throw ControlError("compile_failed", "line \(lineNumber): the target is indented by \(target.count) column(s), which is not a multiple of the profile's tab size \(size). Pass --tab-size with the width this file is indented by, and set the editor to the same width.")
+            }
             var steps = 0
             while editor.beforeCursor != target {
                 let current = editor.beforeCursor
@@ -248,10 +258,10 @@ struct KeystrokeCompiler {
                 guard have != want else {
                     throw ControlError("compile_failed", "line \(lineNumber): the target indents with \(target.contains("\t") ? "tabs" : "spaces") but the profile is set to \(editor.profile.insertSpaces ? "spaces" : "tabs"). Use --tabs or --tab-size to match the editor.")
                 }
-                let before = (editor.text, editor.row, editor.column)
+                let before = (editor.lines.count, editor.row, editor.column, editor.lines[editor.row])
                 emitKey(have < want ? .tab : .backspace)
                 steps += 1
-                let after = (editor.text, editor.row, editor.column)
+                let after = (editor.lines.count, editor.row, editor.column, editor.lines[editor.row])
                 guard steps < 64, before != after else {
                     throw ControlError("compile_failed", "line \(lineNumber): the editor model cannot reach the target indentation from \(have) to \(want) columns.")
                 }

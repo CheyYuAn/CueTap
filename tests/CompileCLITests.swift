@@ -98,6 +98,19 @@ final class CompileCLITests: XCTestCase {
         XCTAssertEqual(script.segments[0].actions, "int x;".map(DemoAction.character))
     }
 
+    func testATargetTooLongForOneConfigurationSaysSoAndWritesNothing() throws {
+        let rules = CompileFixture.url("vscode-cpp-language-configuration.json").path
+        let target = folder.appendingPathComponent("long.c")
+        try Data(String(repeating: "x = (1);\n", count: 20_000).utf8).write(to: target)
+        let output = folder.appendingPathComponent("long.json").path
+        let result = try run(["compile", "--rules", rules, "--output", output, target.path, "--json"])
+        XCTAssertEqual(result.status, 1, result.output)
+        let response = try json(result.output)
+        XCTAssertEqual((response["error"] as? [String: Any])?["code"] as? String, "target_too_large")
+        XCTAssertTrue((response["message"] as? String)?.contains("Split") == true, result.output)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output))
+    }
+
     func testCompileReportsUnsupportedCharacters() throws {
         let target = folder.appendingPathComponent("chinese.c")
         try "printf(\"猜\");\n".write(to: target, atomically: true, encoding: .utf8)

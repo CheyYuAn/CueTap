@@ -14,23 +14,64 @@ struct VirtualEditor {
     /// whitespace again when the next edit lands somewhere else, or when Enter is pressed at its end.
     private var autoWhitespaceRows: Set<Int> = []
 
-    init(profile: EditorProfile) { self.profile = profile }
+    /// Where the opening and closing tags of one embedded element were last seen.
+    private struct TagMarks {
+        var open: TagPosition?
+        var close: TagPosition?
+    }
+    private struct TagPosition: Comparable {
+        let row: Int
+        let column: Int
+        static func < (left: TagPosition, right: TagPosition) -> Bool {
+            (left.row, left.column) < (right.row, right.column)
+        }
+    }
+    private let embeddedNames: [String]
+    /// embeddedMarks[n] summarises lines[0..<n], one entry per embedded name. Typing never changes
+    /// the lines above the cursor, so the summary grows by one line as the cursor moves down and
+    /// only the part below an edit is thrown away, instead of the document being searched again on
+    /// every keystroke.
+    private var embeddedMarks: [[TagMarks]]
+    private var embeddedAtCursor: EditorRules?
+
+    init(profile: EditorProfile) {
+        self.profile = profile
+        embeddedNames = profile.embedded.keys.sorted()
+        embeddedMarks = [Array(repeating: TagMarks(), count: embeddedNames.count)]
+    }
 
     /// The rules in force at the cursor: those of an embedded language when the cursor sits inside a
     /// script or style element, otherwise the profile's own. VS Code picks the language from the
     /// token under the cursor and applies its rules to the lines above as well.
-    var rules: EditorRules { embeddedRules() ?? profile.rules }
+    var rules: EditorRules { embeddedAtCursor ?? profile.rules }
 
-    private func embeddedRules() -> EditorRules? {
-        guard !profile.embedded.isEmpty else { return nil }
-        let above = lines[..<row].joined(separator: "\n").lowercased()
-        var best: (name: String, position: String.Index)?
-        for name in profile.embedded.keys {
-            guard let open = above.range(of: "<" + name, options: .backwards) else { continue }
-            if let close = above.range(of: "</" + name, options: .backwards), close.lowerBound > open.lowerBound { continue }
-            if best == nil || open.lowerBound > best!.position { best = (name, open.lowerBound) }
+    /// Bring the embedded-language state in line with the cursor row. `editedFrom` is the topmost
+    /// row the last action changed, or nil when it only moved the cursor.
+    private mutating func refreshEmbeddedRules(editedFrom: Int?) {
+        guard !embeddedNames.isEmpty else { return }
+        if let editedFrom, embeddedMarks.count > editedFrom + 1 { embeddedMarks.removeSubrange((editedFrom + 1)...) }
+        while embeddedMarks.count <= row {
+            let index = embeddedMarks.count - 1
+            var marks = embeddedMarks[index]
+            let line = lines[index].lowercased()
+            for (slot, name) in embeddedNames.enumerated() {
+                if let open = line.range(of: "<" + name, options: .backwards) {
+                    marks[slot].open = TagPosition(row: index, column: line.distance(from: line.startIndex, to: open.lowerBound))
+                }
+                if let close = line.range(of: "</" + name, options: .backwards) {
+                    marks[slot].close = TagPosition(row: index, column: line.distance(from: line.startIndex, to: close.lowerBound))
+                }
+            }
+            embeddedMarks.append(marks)
         }
-        return best.flatMap { profile.embedded[$0.name] }
+        // The element opened last and not closed since is the one the cursor is inside.
+        var best: (slot: Int, open: TagPosition)?
+        for (slot, marks) in embeddedMarks[row].enumerated() {
+            guard let open = marks.open else { continue }
+            if let close = marks.close, close > open { continue }
+            if best == nil || open > best!.open { best = (slot, open) }
+        }
+        embeddedAtCursor = best.flatMap { profile.embedded[embeddedNames[$0.slot]] }
     }
     var text: String { lines.joined(separator: "\n") }
     var beforeCursor: String { String(lines[row].prefix(column)) }
@@ -39,18 +80,25 @@ struct VirtualEditor {
     var remainder: String { ([afterCursor] + lines[(row + 1)...]).joined(separator: "\n") }
 
     mutating func apply(_ action: DemoAction) {
+        let startRow = row
+        var edited = true
         switch action {
         case .character(let character): type(character)
         case .enter: enter()
         case .tab: tab()
         case .backspace: backspace()
         case .left:
+            edited = false
             if column > 0 { column -= 1 }
             else if row > 0 { row -= 1; column = lines[row].count }
         case .right:
+            edited = false
             if column < lines[row].count { column += 1 }
             else if row + 1 < lines.count { row += 1; column = 0 }
         }
+        // An edit touches the row it started on, the row it ends on, or rows below them; the only
+        // rows it changes elsewhere are whitespace-only ones being emptied, which hold no tags.
+        refreshEmbeddedRules(editedFrom: edited ? min(startRow, row) : nil)
     }
 
     // MARK: Typing

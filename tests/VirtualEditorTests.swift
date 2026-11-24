@@ -130,6 +130,41 @@ final class VirtualEditorTests: XCTestCase {
         XCTAssertEqual(editor.lines.last, "</script>")
     }
 
+    func testEmbeddedRulesFollowEditsMadeAboveTheCursor() throws {
+        var profile = try CompileFixture.profile("html")
+        profile.embedded = ["script": try CompileFixture.profile("cpp").rules, "style": try CompileFixture.profile("python").rules]
+        var editor = VirtualEditor(profile: profile)
+        // The line comment tells the rule sets apart: HTML has none, the stand-in for script has //.
+        let html = try CompileFixture.profile("html").rules.lineComment
+        let script = try CompileFixture.profile("cpp").rules.lineComment
+        XCTAssertNotEqual(html, script, "the two rule sets must be distinguishable for this test to mean anything")
+        type("a\nx\ny", into: &editor)
+        XCTAssertEqual(editor.lines, ["a", "x", "y"])
+        XCTAssertEqual(editor.rules.lineComment, html)
+        // Go back up, turn the first line into a script tag, and come down again: the state kept for
+        // the lower rows has to be thrown away with the edit.
+        while editor.row > 0 { editor.apply(.left) }
+        editor.apply(.backspace)
+        type("<script>", into: &editor)
+        XCTAssertEqual(editor.rules.lineComment, html, "the tag is on the cursor's own row, not above it")
+        editor.apply(.right)
+        XCTAssertEqual(editor.row, 1)
+        XCTAssertEqual(editor.rules.lineComment, script)
+        while editor.row < 2 { editor.apply(.right) }
+        XCTAssertEqual(editor.rules.lineComment, script)
+        // Closing the element on the row above ends it for the rows below, and joining the lines
+        // puts the cursor back inside.
+        editor.apply(.left)
+        XCTAssertEqual(editor.row, 1)
+        type("</script>", into: &editor)
+        editor.apply(.right)
+        XCTAssertEqual(editor.lines, ["<script>", "x</script>", "y"])
+        XCTAssertEqual(editor.rules.lineComment, html)
+        editor.apply(.backspace)
+        XCTAssertEqual(editor.lines, ["<script>", "x</script>y"])
+        XCTAssertEqual(editor.rules.lineComment, script)
+    }
+
     func testCppOutdentsAfterSingleStatementIf() throws {
         var editor = try self.editor("cpp")
         type("if (x)\n", into: &editor)

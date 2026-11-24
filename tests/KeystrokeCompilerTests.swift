@@ -90,6 +90,34 @@ final class KeystrokeCompilerTests: XCTestCase {
         XCTAssertThrowsError(try compile("int\tx;")) { error in XCTAssertEqual((error as? ControlError)?.code, "unsupported_tab") }
     }
 
+    func testIndentationThatIsNotAMultipleOfTheTabSizeAsksForTabSize() throws {
+        XCTAssertThrowsError(try compile("if (x) {\n  y;\n}")) { error in
+            XCTAssertEqual((error as? ControlError)?.code, "compile_failed")
+            XCTAssertTrue(String(describing: error).contains("line 2"), String(describing: error))
+            XCTAssertTrue(String(describing: error).contains("--tab-size"), String(describing: error))
+        }
+        let profile = try CompileFixture.profile("cpp", tabSize: 2)
+        let segment = try KeystrokeCompiler(profile: profile).compile("if (x) {\n  y;\n}", name: "two")
+        XCTAssertFalse(segment.entries.contains(.key("tab", 1)), "with the matching width the editor's own indentation is already right")
+    }
+
+    func testLongTargetsCompileInTimeProportionalToTheirLength() throws {
+        // Both the embedded-language lookup and the check for an already finished remainder used to
+        // walk the whole document on every keystroke, which made this take most of a minute.
+        var lines = ["<body>", "<script>"]
+        for index in 0..<300 { lines += ["  function f\(index)(x) {", "    return [x, \(index)];", "  }"] }
+        lines += ["</script>"]
+        for index in 0..<300 { lines += ["  <div class=\"row\">", "    <span>item \(index)</span>", "  </div>"] }
+        lines += ["</body>"]
+        let target = lines.joined(separator: "\n")
+        var profile = try CompileFixture.profile("html", tabSize: 2)
+        profile.embedded = ["script": try CompileFixture.profile("cpp").rules]
+        let started = Date()
+        let segment = try KeystrokeCompiler(profile: profile).compile(target, name: "long")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertEqual(segment.lineCount, lines.count)
+    }
+
     func testTabIndentedTargetNeedsTheTabsProfile() throws {
         XCTAssertThrowsError(try compile("if (x) {\n\ty;\n}")) { error in
             XCTAssertEqual((error as? ControlError)?.code, "compile_failed")

@@ -90,8 +90,17 @@ struct CompileCommand {
             reports.append(CompileReport.SegmentReport(name: stem, source: url.path, lines: compiled.lineCount, actions: compiled.actionCount, droppedTrailingNewline: compiled.droppedTrailingNewline))
         }
         let name = options.name ?? segments[0].name
+        // Say which limit the targets ran into; the configuration check that follows only knows
+        // about the file it is handed, not that the file came from a target that was too long.
+        let actions = reports.reduce(0) { $0 + $1.actions }
+        guard actions <= DemoScript.maximumActions else {
+            throw ControlError("target_too_large", "The targets need \(actions) keystrokes; one configuration holds at most \(DemoScript.maximumActions). Split the text into several configurations.")
+        }
         let rendered = ConfigurationWriter.render(name: name, description: options.description ?? "", segments: segments)
         let data = Data(rendered.utf8)
+        guard data.count <= DemoScript.maximumBytes else {
+            throw ControlError("target_too_large", "The configuration for these targets would be \(data.count) bytes; the limit is \(DemoScript.maximumBytes) (1 MiB). Split the text into several configurations.")
+        }
         let script = try DemoScript.decode(data)
         do { try data.write(to: output, options: .atomic) }
         catch { throw ControlError("output_unwritable", "Cannot write \(output.path): \(error)") }
