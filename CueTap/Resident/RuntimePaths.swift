@@ -4,15 +4,21 @@ import Darwin
 struct RuntimePaths {
     let directory: URL
     let logDirectory: URL
+    /// Where the Launch at Login agent lives. An overridden home keeps its own copy, which launchd
+    /// never reads, so tests and isolated profiles cannot touch the user's real login items.
+    let launchAgents: URL
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         if let override = environment["CUETAP_HOME"] {
             directory = URL(fileURLWithPath: override).standardizedFileURL
             logDirectory = directory.appendingPathComponent("logs", isDirectory: true)
+            launchAgents = directory.appendingPathComponent("LaunchAgents", isDirectory: true)
         } else {
             directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("CueTap", isDirectory: true)
             logDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Logs/CueTap", isDirectory: true)
+            launchAgents = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("LaunchAgents", isDirectory: true)
         }
     }
     var settings: URL { directory.appendingPathComponent("settings.json") }

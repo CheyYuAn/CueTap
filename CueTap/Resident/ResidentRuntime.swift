@@ -58,12 +58,12 @@ final class ResidentRuntime {
             },
             loginEnabled: { [weak self] in
                 guard let self else { return false }
-                return LoginItem(executable: self.executable).isEnabled
+                return LoginItem(executable: self.executable, paths: self.paths).isEnabled
             },
             setLogin: { [weak self] enabled in
                 guard let self else { return .failure(ControlError("shutting_down", "CueTap is shutting down.")) }
                 do {
-                    try LoginItem(executable: self.executable).setEnabled(enabled)
+                    try LoginItem(executable: self.executable, paths: self.paths).setEnabled(enabled)
                     return ControlResponse(message: enabled ? "CueTap starts at login." : "CueTap no longer starts at login.")
                 } catch { return .failure(error) }
             },
@@ -87,6 +87,9 @@ final class ResidentRuntime {
             scriptURL = selection.url
             settings = selection.settings
         } catch { session.stop(); throw error }
+        // An upgrade can leave Launch at Login naming an executable that is gone.
+        do { try LoginItem(executable: executable, paths: paths).repair() }
+        catch { FileHandle.standardError.write(Data("CueTap: could not refresh Launch at Login: \(error)\n".utf8)) }
         refreshMenu()
         print("Loaded: \(script.name), \(script.actions.count) actions.\nFile: \(scriptURL.path)")
         app.run()

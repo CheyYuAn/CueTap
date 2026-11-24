@@ -6,12 +6,14 @@ struct Doctor {
     let paths: RuntimePaths
     private let permissions: () -> PermissionStatus
     private let queryResident: () throws -> ControlResponse
+    private let loginItem: LoginItem
 
     init(executable: URL, paths: RuntimePaths,
          permissions: @escaping () -> PermissionStatus = ResidentRuntime.permissions,
-         queryResident: (() throws -> ControlResponse)? = nil) {
+         queryResident: (() throws -> ControlResponse)? = nil, loginItem: LoginItem? = nil) {
         self.executable = executable
         self.paths = paths
+        self.loginItem = loginItem ?? LoginItem(executable: executable, paths: paths)
         self.permissions = permissions
         self.queryResident = queryResident ?? { try LocalControl.send(ControlRequest(command: "status"), name: paths.portName) }
     }
@@ -72,6 +74,15 @@ struct Doctor {
         findings.append(directoryFinding(paths.configurations, id: "configuration_directory"))
         findings.append(directoryFinding(paths.logDirectory, id: "log_directory"))
         findings.append(DiagnosticFinding(id: "log", severity: "info", message: "Startup log: \(paths.log.path)."))
+        switch loginItem.state {
+        case .off: break
+        case .on:
+            findings.append(DiagnosticFinding(id: "login_item", severity: "pass", message: "Launch at Login starts this executable."))
+        case .stale(let program, let reason):
+            findings.append(DiagnosticFinding(id: "login_item", severity: "warning",
+                                              message: "Launch at Login is set up at \(loginItem.url.path), but \(program.isEmpty ? "the file" : program) \(reason), so CueTap will not start at login.",
+                                              suggestion: "Choose Launch at Login in the CueTap menu to rewrite it for this executable."))
+        }
         let report = DoctorReport(executable: executable.path, dataDirectory: paths.directory.path,
                                   configurationDirectory: paths.configurations.path, logPath: paths.log.path,
                                   permissionsScope: scope, findings: findings)
