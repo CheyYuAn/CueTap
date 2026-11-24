@@ -19,6 +19,13 @@ final class KeyboardSession {
     private let inputSource: DemoInputSource
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    /// Mouse buttons and drags go through a tap of their own, switched on only around a demo. An
+    /// active tap makes the window server wait for this process on every event it covers, and an
+    /// idle resident has no use for the pointer.
+    private var pointerTap: CFMachPort?
+    private var pointerSource: CFRunLoopSource?
+    private var pointerTapEnabled = false
+    private var recoveries: [TimeInterval] = []
     private var observer: NSObjectProtocol?
     private var watchdog: Timer?
     private var signalSources: [DispatchSourceSignal] = []
@@ -32,7 +39,15 @@ final class KeyboardSession {
     var onStop: (() -> Void)?
     var state: DemoController.State { controller.state }
     var position: Int { controller.position }
-    var canReconfigure: Bool { controller.canReconfigure && !leftButtonDown && Self.modifiers(physicalFlags).isEmpty }
+    var canReconfigure: Bool { controller.canReconfigure && !leftButtonIsDown && Self.modifiers(physicalFlags).isEmpty }
+    /// The same gate from what the taps have seen, without asking the system. The pointer tap is
+    /// only ever switched off with the button up, so this is enough to notice a change.
+    private var trackedReconfigure: Bool { controller.canReconfigure && !leftButtonDown && Self.modifiers(physicalFlags).isEmpty }
+    private var leftButtonIsDown: Bool {
+        // Nothing follows the button while the pointer tap is off, so ask.
+        if pointerTap != nil, !pointerTapEnabled { return CGEventSource.buttonState(.combinedSessionState, button: .left) }
+        return leftButtonDown
+    }
     var segmentIndex: Int { controller.segmentIndex }
     var segmentPosition: Int { controller.segmentPosition }
     var segmentActionCount: Int { controller.segmentActionCount }
@@ -64,38 +79,53 @@ final class KeyboardSession {
 
     func start() throws {
         try Self.checkPermissions()
-        let mask = [CGEventType.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp, .leftMouseDragged]
-            .reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         let callback: CGEventTapCallBack = { proxy, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }
             let session = Unmanaged<KeyboardSession>.fromOpaque(context).takeUnretainedValue()
             return session.receive(proxy: proxy, type: type, event: event)
         }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                         options: .defaultTap, eventsOfInterest: mask,
-                                         callback: callback,
-                                         userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
-            throw SessionError.unavailable("Cannot install the keyboard event tap. Check Accessibility and Input Monitoring permissions.")
+        func makeTap(_ types: [CGEventType], enabled: Bool) throws -> (CFMachPort, CFRunLoopSource) {
+            let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+            guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+                                             options: .defaultTap, eventsOfInterest: mask,
+                                             callback: callback,
+                                             userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
+                throw SessionError.unavailable("Cannot install the keyboard event tap. Check Accessibility and Input Monitoring permissions.")
+            }
+            // A new tap starts enabled; switch it off before anything can queue up behind it.
+            CGEvent.tapEnable(tap: tap, enable: enabled)
+            guard let loopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+                CFMachPortInvalidate(tap)
+                throw SessionError.unavailable("Cannot create the keyboard run-loop source.")
+            }
+            return (tap, loopSource)
         }
-        self.tap = tap
-        guard let loopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            throw SessionError.unavailable("Cannot create the keyboard run-loop source.")
+        (tap, runLoopSource) = try makeTap([.keyDown, .keyUp, .flagsChanged], enabled: true)
+        do { (pointerTap, pointerSource) = try makeTap([.leftMouseDown, .leftMouseUp, .leftMouseDragged], enabled: false) }
+        catch {
+            if let tap { CFMachPortInvalidate(tap) }
+            tap = nil
+            runLoopSource = nil
+            throw error
         }
-        runLoopSource = loopSource
+        pointerTapEnabled = false
         physicalFlags = CGEventSource.flagsState(.hidSystemState)
         output.notePassedFlags(physicalFlags)
-        CFRunLoopAddSource(CFRunLoopGetMain(), loopSource, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        CFRunLoopAddSource(CFRunLoopGetMain(), pointerSource, .commonModes)
 
         observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.checkFrontmostApplication() }
         watchdog = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            guard let self, let tap = self.tap else { return }
-            if !CGEvent.tapIsEnabled(tap: tap) {
-                self.stop(reason: "Keyboard monitoring stopped. CueTap has exited. Check permissions before restarting.")
-                return
+            guard let self, self.tap != nil else { return }
+            if self.tapsAreDown {
+                // The notice in the callback may not have been read yet; an idle resident gets the
+                // same second chance here, and a demo in flight ends either way.
+                guard self.controller.state == .off, self.recoverTaps() else {
+                    self.stop(reason: "Keyboard monitoring stopped. CueTap has exited. Check permissions before restarting.")
+                    return
+                }
             }
             // A password field or the lock screen turned Secure Input on: the tap no longer sees keys,
             // so a running demo ends, while an idle resident just waits for the session to finish.
@@ -105,6 +135,7 @@ final class KeyboardSession {
             self.checkFrontmostApplication()
             guard self.failure == nil else { return }
             self.syncCompletionLock()
+            self.syncPointerTap()
             do { try self.inputSource.synchronize(active: self.controller.state != .off) }
             catch { self.stop(reason: "Input-source control failed. CueTap has stopped: \(error)") }
         }
@@ -135,15 +166,66 @@ final class KeyboardSession {
         completionLock.cancel()
         advanceGesture.reset()
         output.synchronizeModifiers(CGEventSource.flagsState(.hidSystemState), proxy: nil)
+        syncPointerTap()
         do { try inputSource.restore() }
         catch { stop(reason: String(describing: error)); throw error }
         onChange?()
     }
 
+    /// The pointer tap runs while a demo is on, and stays until a button pressed during the demo
+    /// has come back up, so the application never sees half of a click it was shown differently.
+    private func syncPointerTap() {
+        guard let pointerTap else { return }
+        let wanted = controller.state != .off || leftButtonDown || normalizeLeftRelease
+        guard wanted != pointerTapEnabled else { return }
+        // The button may already be down when the demo starts; its release arrives through the tap.
+        if wanted { leftButtonDown = CGEventSource.buttonState(.combinedSessionState, button: .left) }
+        CGEvent.tapEnable(tap: pointerTap, enable: wanted)
+        pointerTapEnabled = wanted
+    }
+
+    private var tapsAreDown: Bool {
+        guard let tap else { return false }
+        if !CGEvent.tapIsEnabled(tap: tap) { return true }
+        if pointerTapEnabled, let pointerTap, !CGEvent.tapIsEnabled(tap: pointerTap) { return true }
+        return false
+    }
+
+    /// The system switches a tap off when its callback answers late. That happens to a healthy
+    /// resident when the machine stalls or wakes up, and says nothing about permissions, so an idle
+    /// resident switches the tap back on instead of disappearing from the menu bar. A tap that will
+    /// not come back, or keeps going down, is treated as gone: false tells the caller to stop.
+    private func recoverTaps() -> Bool {
+        guard let tap else { return false }
+        guard tapsAreDown else { return true }
+        let now = ProcessInfo.processInfo.systemUptime
+        recoveries.removeAll { now - $0 > 60 }
+        guard recoveries.count < 3, CGPreflightListenEventAccess(), CGPreflightPostEventAccess() else { return false }
+        recoveries.append(now)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        if pointerTapEnabled, let pointerTap { CGEvent.tapEnable(tap: pointerTap, enable: true) }
+        guard !tapsAreDown else { return false }
+        // Whatever was pressed or released in the meantime never arrived here.
+        controller.resynchronize()
+        physicalFlags = CGEventSource.flagsState(.hidSystemState)
+        output.notePassedFlags(physicalFlags)
+        FileHandle.standardError.write(Data("CueTap: the system paused the keyboard tap after a slow response; it is active again.\n".utf8))
+        onChange?()
+        return true
+    }
+
     func receive(proxy: CGEventTapProxy?, type: CGEventType, event: CGEvent)
         -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            stop(reason: "The system disabled the keyboard tap. CueTap has stopped and will not resume automatically.")
+            // Switching the pointer tap off here is reported the same way, as disabled by user
+            // input, so the notice only counts when a tap that should be running is not.
+            guard tapsAreDown else { return Unmanaged.passUnretained(event) }
+            // Only a timeout while no demo is running is safe to recover from: mid-demo, keys have
+            // been lost and the sequence can no longer be trusted.
+            guard type == .tapDisabledByTimeout, controller.state == .off, recoverTaps() else {
+                stop(reason: "The system disabled the keyboard tap. CueTap has stopped and will not resume automatically.")
+                return Unmanaged.passUnretained(event)
+            }
             return Unmanaged.passUnretained(event)
         }
         if event.getIntegerValueField(.eventSourceUserData) == Self.eventMarker {
@@ -160,8 +242,11 @@ final class KeyboardSession {
         default: return Unmanaged.passUnretained(event)
         }
         let previousState = controller.state
-        let previousReconfigure = canReconfigure
-        defer { if previousState != controller.state || previousReconfigure != canReconfigure { onChange?() } }
+        let previousReconfigure = trackedReconfigure
+        defer {
+            syncPointerTap()
+            if previousState != controller.state || previousReconfigure != trackedReconfigure { onChange?() }
+        }
         physicalFlags = event.flags
         checkFrontmostApplication(proxy: proxy)
         guard failure == nil else { return Unmanaged.passUnretained(event) }
@@ -186,8 +271,11 @@ final class KeyboardSession {
     }
 
     private func receivePointer(proxy: CGEventTapProxy?, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        let previousReconfigure = canReconfigure
-        defer { if previousReconfigure != canReconfigure { onChange?() } }
+        let previousReconfigure = trackedReconfigure
+        defer {
+            syncPointerTap()
+            if previousReconfigure != trackedReconfigure { onChange?() }
+        }
         physicalFlags = event.flags
         checkFrontmostApplication(proxy: proxy)
         let kind: SegmentAdvanceGesture.Event = type == .leftMouseDown ? .down : type == .leftMouseUp ? .up : .dragged
@@ -226,10 +314,13 @@ final class KeyboardSession {
     }
 
     private func checkFrontmostApplication(proxy: CGEventTapProxy? = nil) {
+        // Off has no target application, so there is nothing to compare and no reason to ask.
         let previous = controller.state
+        guard previous != .off else { return }
         controller.frontmostChanged(NSWorkspace.shared.frontmostApplication?.processIdentifier)
-        guard previous != .off, controller.state == .off else { return }
+        guard controller.state == .off else { return }
         advanceGesture.reset()
+        syncPointerTap()
         output.synchronizeModifiers(physicalFlags, proxy: proxy)
         do { try inputSource.restore() }
         catch { stop(reason: "\(error)") }
@@ -254,6 +345,7 @@ final class KeyboardSession {
         catch { failure = [failure, String(describing: error)].compactMap { $0 }.joined(separator: "\n") }
         output.synchronizeModifiers(CGEventSource.flagsState(.hidSystemState), proxy: nil)
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        if let pointerTap { CGEvent.tapEnable(tap: pointerTap, enable: false) }
         cleanUp()
         onChange?()
         if let onStop { onStop() } else { CFRunLoopStop(CFRunLoopGetMain()) }
@@ -268,8 +360,13 @@ final class KeyboardSession {
         signalSources.forEach { $0.cancel() }
         if let tap { CFMachPortInvalidate(tap) }
         if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
+        if let pointerTap { CFMachPortInvalidate(pointerTap) }
+        if let pointerSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), pointerSource, .commonModes) }
         tap = nil
         runLoopSource = nil
+        pointerTap = nil
+        pointerSource = nil
+        pointerTapEnabled = false
         observer = nil
         watchdog = nil
         signalSources.removeAll()

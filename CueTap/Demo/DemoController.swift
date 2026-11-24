@@ -82,9 +82,21 @@ final class DemoController {
         // Retain suppressed keys until their physical key-up, even after cancellation.
     }
 
-    func handle(_ input: KeyboardInput, frontmostPID: Int32?) -> InputDecision {
+    /// Key transitions go missing while the system has the tap switched off. Forget what was held,
+    /// so a release that never arrived cannot block the hotkey or a configuration change for good.
+    func resynchronize() {
+        guard state == .off else { return }
+        downKeys.removeAll()
+        suppressedKeys.removeAll()
+        waitingForHotkeyRelease = false
+    }
+
+    /// `frontmostPID` is only evaluated when the answer matters. An idle resident sees every key the
+    /// user types all day, and asking which application is frontmost is not free; off needs it for
+    /// the one keystroke that is the hotkey.
+    func handle(_ input: KeyboardInput, frontmostPID: @autoclosure () -> Int32?) -> InputDecision {
         guard !input.isSynthetic else { return InputDecision() }
-        frontmostChanged(frontmostPID)
+        if state != .off { frontmostChanged(frontmostPID()) }
 
         let wasDown = downKeys.contains(input.keyCode)
         switch input.kind {
@@ -99,7 +111,7 @@ final class DemoController {
            !input.isRepeat, !wasDown, !waitingForHotkeyRelease {
             suppressedKeys.insert(input.keyCode)
             waitingForHotkeyRelease = true
-            if state == .off, let frontmostPID {
+            if state == .off, let frontmostPID = frontmostPID() {
                 position = 0
                 segmentIndex = 0
                 segmentPosition = 0

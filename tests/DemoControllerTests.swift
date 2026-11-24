@@ -42,6 +42,42 @@ final class DemoControllerTests: XCTestCase {
         // No indentation text is included; that remains the actual editor's behavior.
     }
 
+    func testAnIdleControllerAsksForTheFrontmostApplicationOnlyForTheHotkey() {
+        let controller = DemoController(actions: actions)
+        var lookups = 0
+        func frontmost() -> Int32? { lookups += 1; return 100 }
+        func key(_ kind: KeyboardInput.Kind, _ code: UInt16, _ flags: KeyModifiers = []) {
+            _ = controller.handle(KeyboardInput(kind: kind, keyCode: code, modifiers: flags), frontmostPID: frontmost())
+        }
+        // Ordinary typing while off: every keystroke of the day goes through here.
+        for code in [UInt16(0), 1, 2, 15] { key(.down, code); key(.up, code) }
+        key(.modifiers, 56, .shift); key(.modifiers, 56)
+        XCTAssertEqual(lookups, 0)
+        key(.modifiers, 55, .command); key(.modifiers, 56, .hotkey)
+        key(.down, 15, .hotkey)
+        XCTAssertEqual(lookups, 1, "the hotkey needs the application the demo is bound to")
+        XCTAssertEqual(controller.state, .arming)
+        XCTAssertEqual(controller.targetPID, 100)
+        key(.up, 15, .hotkey)
+        XCTAssertGreaterThan(lookups, 1, "a running demo watches the frontmost application on every key")
+    }
+
+    func testResynchronizeForgetsKeysWhoseReleaseWasNeverSeen() {
+        let controller = DemoController(actions: actions)
+        // The tap went down between the press and the release of R, so the release never arrived.
+        send(controller, .down, 15)
+        XCTAssertFalse(controller.canReconfigure)
+        controller.resynchronize()
+        XCTAssertTrue(controller.canReconfigure)
+        // Without it the key would still count as held and the hotkey would be ignored for good.
+        toggle(controller)
+        XCTAssertEqual(controller.state, .playing)
+        // A demo in flight is never touched: its key state is what keeps input out of the document.
+        send(controller, .down, 0)
+        controller.resynchronize()
+        XCTAssertTrue(send(controller, .up, 0).suppress)
+    }
+
     func testOffPassesNormalKeysAndModifiers() {
         let controller = DemoController(actions: actions)
         XCTAssertFalse(send(controller, .down).suppress)
