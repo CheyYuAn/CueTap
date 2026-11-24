@@ -3,9 +3,11 @@
 #
 #   scripts/release.sh 0.4.1 [NOTES.md]
 #
-# Needs gh logged in, a clean main, and the tap repository checked out next to
-# this one (override with CUETAP_TAP_DIR). NOTES.md becomes the release notes;
-# without it the notes point at the README.
+# Needs gh logged in, a clean main, and the tap repository checked out as
+# homebrew-cuetap beside this repository or beside one of its parent folders
+# (override with CUETAP_TAP_DIR). NOTES.md becomes the release notes; without
+# it the notes point at the README. The tests that need no system permissions
+# run first, and nothing is published unless they pass.
 
 set -e
 
@@ -15,7 +17,16 @@ NOTES="$2"
 [[ -z "$NOTES" || -f "$NOTES" ]] || { echo "notes file not found: $NOTES" >&2; exit 2; }
 
 ROOT="${0:A:h:h}"
-TAP_DIR="${CUETAP_TAP_DIR:-$ROOT/../homebrew-cuetap}"
+TAP_DIR="$CUETAP_TAP_DIR"
+if [[ -z "$TAP_DIR" ]]; then
+  # The nearest checkout wins, so moving this repository a level down keeps working.
+  dir="${ROOT:h}"
+  while true; do
+    if [[ -d "$dir/homebrew-cuetap/Formula" ]]; then TAP_DIR="$dir/homebrew-cuetap"; break; fi
+    [[ "$dir" == "/" ]] && break
+    dir="${dir:h}"
+  done
+fi
 REPO="CheyYuAn/CueTap"
 ARCHIVE="cuetap-$VERSION-macos.tar.gz"
 
@@ -23,15 +34,27 @@ cd "$ROOT"
 
 [[ -z "$(git status --porcelain)" ]] || { echo "working tree is dirty" >&2; exit 1; }
 [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]] || { echo "not on main" >&2; exit 1; }
-[[ -d "$TAP_DIR/Formula" ]] || { echo "tap not found at $TAP_DIR" >&2; exit 1; }
+[[ -n "$TAP_DIR" && -d "$TAP_DIR/Formula" ]] || { echo "tap not found; check out homebrew-cuetap beside this repository or set CUETAP_TAP_DIR" >&2; exit 1; }
+[[ -z "$(git -C "$TAP_DIR" status --porcelain)" ]] || { echo "the tap at $TAP_DIR has uncommitted changes" >&2; exit 1; }
 if git rev-parse "v$VERSION" >/dev/null 2>&1; then echo "tag v$VERSION already exists" >&2; exit 1; fi
+# gh creates the tag on GitHub only, so the local repository never learns about earlier releases.
+if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+  echo "tag v$VERSION already exists on origin" >&2; exit 1
+fi
+# Every place that states the version has to agree before anything is built.
+for file in CueTap/IPC/ControlResponse.swift README.md tests/AgentControlIntegrationTests.swift; do
+  grep -qF "$VERSION" "$ROOT/$file" || { echo "$file does not mention $VERSION; update it first" >&2; exit 1; }
+done
+
+echo "==> Testing"
+"$ROOT/build/products/Release/cuetap" quit >/dev/null 2>&1 || true
+"$ROOT/tests/run-tests.sh" --unit >/dev/null || { echo "unit tests failed; see build/unit-test-output.log" >&2; exit 1; }
 
 echo "==> Building"
-"$ROOT/build/products/Release/cuetap" quit >/dev/null 2>&1 || true
 "$ROOT/Skills/cuetap/scripts/build-local.sh" "$ROOT" >/dev/null
 
 BUILT=$("$ROOT/build/products/Release/cuetap" version --json | /usr/bin/python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])')
-[[ "$BUILT" == "$VERSION" ]] || { echo "the binary reports $BUILT, expected $VERSION; bump MARKETING_VERSION first" >&2; exit 1; }
+[[ "$BUILT" == "$VERSION" ]] || { echo "the binary reports $BUILT, expected $VERSION; change ControlResponse.version first" >&2; exit 1; }
 
 echo "==> Packaging $ARCHIVE"
 rm -f "$ROOT/$ARCHIVE"
