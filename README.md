@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="version 0.5.0" src="https://img.shields.io/badge/version-0.5.0-brightgreen">
+  <img alt="version 0.5.1" src="https://img.shields.io/badge/version-0.5.1-brightgreen">
   <img alt="macOS 26.3+" src="https://img.shields.io/badge/macOS-26.3%2B-lightgrey">
   <img alt="no network" src="https://img.shields.io/badge/network-none-informational">
   <a href="https://github.com/CheyYuAn/CueTap/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/CheyYuAn/CueTap?cacheSeconds=600"></a>
@@ -58,7 +58,7 @@ cd CueTap && Skills/cuetap/scripts/build-local.sh "$PWD"
 
 ## Permissions
 
-CueTap intercepts and emits keyboard events, so macOS requires two grants in System Settings under Privacy & Security. Give them to whatever launches CueTap, Terminal included.
+CueTap intercepts and emits keyboard events, so macOS requires two grants in System Settings under Privacy & Security. Give them to whatever launches CueTap, Terminal included. With `Launch at Login` switched on in the menu, macOS starts `cuetap` on its own, so the grants go to `cuetap` itself; if it does not appear after login, `~/Library/Logs/CueTap/runtime.log` says why.
 
 - Accessibility
 - Input Monitoring
