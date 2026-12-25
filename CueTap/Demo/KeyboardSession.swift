@@ -134,9 +134,12 @@ final class KeyboardSession {
             }
             self.checkFrontmostApplication()
             guard self.failure == nil else { return }
+            let previousState = self.controller.state
+            self.completePendingSwitch()
+            if previousState != self.controller.state { self.onChange?() }
             self.syncCompletionLock()
             self.syncPointerTap()
-            do { try self.inputSource.synchronize(active: self.controller.state != .off) }
+            do { try self.inputSource.synchronize(active: self.controller.state != .off, language: self.controller.language) }
             catch { self.stop(reason: "Input-source control failed. CueTap has stopped: \(error)") }
         }
         RunLoop.main.add(watchdog!, forMode: .common)
@@ -250,14 +253,22 @@ final class KeyboardSession {
         physicalFlags = event.flags
         checkFrontmostApplication(proxy: proxy)
         guard failure == nil else { return Unmanaged.passUnretained(event) }
+        // First, so that a key pressed right after the real Chinese/English key is not spent on the switch.
+        completePendingSwitch()
         let input = KeyboardInput(kind: kind,
                                   keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
                                   modifiers: Self.modifiers(event.flags),
                                   isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
         let result = controller.handle(input, frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        if previousState == .off, controller.state == .arming, controller.usesChinese, !inputSource.hasPinyin {
+            // Pinyin was removed after this configuration was selected. Leave the keyboard alone.
+            FileHandle.standardError.write(Data("CueTap: the demo did not start because it types Chinese and the Pinyin - Simplified input source is not enabled.\n".utf8))
+            try? stopDemo()
+            return nil
+        }
         syncCompletionLock()
         if result.neutralizeModifiers { output.synchronizeModifiers([], proxy: proxy) }
-        do { try inputSource.synchronize(active: controller.state != .off) }
+        do { try inputSource.synchronize(active: controller.state != .off, language: result.language ?? controller.language) }
         catch {
             stop(reason: "Input-source control failed. CueTap has stopped: \(error)")
             return result.suppress ? nil : Unmanaged.passUnretained(event)
@@ -268,6 +279,13 @@ final class KeyboardSession {
         }
         if !result.suppress { output.notePassedFlags(event.flags) }
         return result.suppress ? nil : Unmanaged.passUnretained(event)
+    }
+
+    /// The Chinese/English key sends no key-down and the system changes the input source by itself, so the only
+    /// sign of it is that the language the next step asks for is already in use.
+    private func completePendingSwitch() {
+        guard let language = controller.pendingSwitch, inputSource.isCurrent(language) else { return }
+        controller.completePendingSwitch()
     }
 
     private func receivePointer(proxy: CGEventTapProxy?, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {

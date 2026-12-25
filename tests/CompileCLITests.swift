@@ -98,6 +98,19 @@ final class CompileCLITests: XCTestCase {
         XCTAssertEqual(script.segments[0].actions, "int x;".map(DemoAction.character))
     }
 
+    func testChineseTargetListsItsReadingsAndAcceptsOverrides() throws {
+        let rules = CompileFixture.url("vscode-python-language-configuration.json").path
+        let target = folder.appendingPathComponent("note.py")
+        try "# 每一行，每一行\n".write(to: target, atomically: true, encoding: .utf8)
+        let output = folder.appendingPathComponent("note.json").path
+        let result = try run(["compile", "--rules", rules, "--output", output, "--pinyin", "一行=yihang", target.path, "--json"])
+        XCTAssertEqual(result.status, 0, result.output)
+        let report = try XCTUnwrap(try json(result.output)["compile"] as? [String: Any])
+        XCTAssertEqual(report["pinyin"] as? [[String: String]], [["text": "每", "letters": "mei"], ["text": "一行", "letters": "yihang"]])
+        XCTAssertEqual(try DemoScript.load(from: URL(fileURLWithPath: output)).actions.count, report["actionCount"] as? Int)
+        XCTAssertEqual(try run(["compile", "--rules", rules, "--output", output, "--pinyin", "一行", target.path]).status, 2)
+    }
+
     func testATargetTooLongForOneConfigurationSaysSoAndWritesNothing() throws {
         let rules = CompileFixture.url("vscode-cpp-language-configuration.json").path
         let target = folder.appendingPathComponent("long.c")
@@ -112,8 +125,8 @@ final class CompileCLITests: XCTestCase {
     }
 
     func testCompileReportsUnsupportedCharacters() throws {
-        let target = folder.appendingPathComponent("chinese.c")
-        try "printf(\"猜\");\n".write(to: target, atomically: true, encoding: .utf8)
+        let target = folder.appendingPathComponent("emoji.c")
+        try "printf(\"😀\");\n".write(to: target, atomically: true, encoding: .utf8)
         let result = try run(["compile", "--rules", CompileFixture.url("vscode-cpp-language-configuration.json").path, "--output", folder.appendingPathComponent("out.json").path, target.path, "--json"])
         XCTAssertEqual(result.status, 1)
         let error = try XCTUnwrap(try json(result.output)["error"] as? [String: Any])

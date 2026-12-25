@@ -28,6 +28,7 @@ enum ResponseFormatter {
                 text += "\n  \(segment.name): \(segment.actions) actions, \(segment.lines) lines from \(segment.source)"
                 if segment.droppedTrailingNewline { text += " (final newline not typed)" }
             }
+            if !compile.pinyin.isEmpty { text += "\nPinyin: " + compile.pinyin.map { "\($0.text)=\($0.letters)" }.joined(separator: " ") }
             for finding in compile.settings { text += "\n  [\(finding.severity)] \(finding.key): expected \(finding.expected), actual \(finding.actual). \(finding.note)" }
     }
         for profile in response.profiles ?? [] {

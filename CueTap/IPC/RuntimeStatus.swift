@@ -5,6 +5,8 @@ struct PermissionStatus: Codable {
     let post: Bool
     let secureInput: Bool
     let englishInputSource: Bool
+    /// Only configurations with Chinese need it, so it is no part of ready. Absent from older residents.
+    var pinyinInputSource: Bool?
     var ready: Bool { listen && post && !secureInput && englishInputSource }
 }
 

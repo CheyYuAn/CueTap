@@ -11,6 +11,8 @@ enum ConfigurationWriter {
                 case .text(let value): output += "        { \"type\": \"text\", \"value\": \(quote(value)) }"
                 case .key(let key, let count):
                     output += count == 1 ? "        { \"type\": \"key\", \"key\": \"\(key)\" }" : "        { \"type\": \"key\", \"key\": \"\(key)\", \"count\": \(count) }"
+                case .input(let language): output += "        { \"type\": \"input\", \"language\": \"\(language.rawValue)\" }"
+                case .pinyin(let word): output += "        { \"type\": \"pinyin\", \"letters\": \(quote(word.letters)), \"text\": \(quote(word.text)) }"
                 }
                 output += position == segment.entries.count - 1 ? "\n" : ",\n"
             }

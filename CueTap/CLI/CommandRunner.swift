@@ -94,7 +94,7 @@ struct CommandRunner {
         let saved = settings.configurationPath.map { URL(fileURLWithPath: $0) }
         let url = options.explicitScript ? options.scriptURL : saved ?? options.scriptURL
         var usesBuiltIn = false
-        if options.explicitScript || saved != nil { _ = try DemoScript.load(from: url) }
+        if options.explicitScript || saved != nil { try SystemInputSourceAccess().checkSupport(for: DemoScript.load(from: url)) }
         else { usesBuiltIn = try DemoScript.readBundledExample(at: url).isBuiltIn }
         try paths.prepare()
         try paths.prepareLog()

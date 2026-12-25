@@ -16,6 +16,8 @@ struct CompileReport: Codable {
     let tags: Bool
     let actionCount: Int
     let segments: [SegmentReport]
+    /// Every Chinese word with the letters that will be typed for it, once each, in order of appearance.
+    let pinyin: [PinyinWord]
     let settingsFile: String?
     let settings: [SettingsFinding]
 }
@@ -30,9 +32,10 @@ struct CompileOptions {
     var name: String?
     var description: String?
     var force = false
+    var pinyin: [String: String] = [:]
     var targets: [String] = []
 
-    static let usage = "Usage: cuetap compile --profile vscode-LANGUAGE | --rules FILE [--tab-size N] [--tabs] [--tags | --no-tags] --output FILE [--name NAME] [--description TEXT] [--force] TARGET..."
+    static let usage = "Usage: cuetap compile --profile vscode-LANGUAGE | --rules FILE [--tab-size N] [--tabs] [--tags | --no-tags] --output FILE [--name NAME] [--description TEXT] [--pinyin TEXT=LETTERS]... [--force] TARGET..."
 
     init(arguments: [String]) throws {
         var args = arguments
@@ -55,6 +58,12 @@ struct CompileOptions {
             case "--tags": tags = true
             case "--no-tags": tags = false
             case "--force": force = true
+            case "--pinyin":
+                let parts = try value().split(separator: "=", omittingEmptySubsequences: false).map(String.init)
+                guard parts.count == 2, ChineseInput.isWord(parts[0]), ChineseInput.isPinyin(parts[1]) else {
+                    throw ScriptError("--pinyin needs Chinese text and its letters in lowercase a-z, with v for ü, for example --pinyin 重庆=chongqing.")
+                }
+                pinyin[parts[0]] = parts[1]
             default:
                 guard !arg.hasPrefix("--") else { throw ScriptError("Unknown option \(arg). \(Self.usage)") }
                 targets.append(arg)
@@ -76,9 +85,10 @@ struct CompileCommand {
         if FileManager.default.fileExists(atPath: output.path), !options.force {
             throw ControlError("output_exists", "\(output.path) already exists. Choose another --output or pass --force to replace it.")
         }
-        let compiler = KeystrokeCompiler(profile: profile)
+        let compiler = KeystrokeCompiler(profile: profile, pinyin: PinyinReader(overrides: options.pinyin))
         var segments: [(name: String, description: String, entries: [ActionEntry])] = []
         var reports: [CompileReport.SegmentReport] = []
+        var words: [PinyinWord] = []
         for target in options.targets {
             let url = URL(fileURLWithPath: (target as NSString).expandingTildeInPath).standardizedFileURL
             let source: String
@@ -87,6 +97,7 @@ struct CompileCommand {
             let stem = url.deletingPathExtension().lastPathComponent
             let compiled = try compiler.compile(source, name: url.lastPathComponent)
             segments.append((stem, "", compiled.entries))
+            for case .pinyin(let word) in compiled.entries where !words.contains(word) { words.append(word) }
             reports.append(CompileReport.SegmentReport(name: stem, source: url.path, lines: compiled.lineCount, actions: compiled.actionCount, droppedTrailingNewline: compiled.droppedTrailingNewline))
         }
         let name = options.name ?? segments[0].name
@@ -107,8 +118,9 @@ struct CompileCommand {
         let check: (file: String?, findings: [SettingsFinding]) = profile.plain ? (nil, [])
             : EditorSettingsCheck.vsCode(profile: profile, targets: options.targets.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) })
         let report = CompileReport(profile: profile.name, rulesSource: profile.rulesSource, tabSize: profile.tabSize, insertSpaces: profile.insertSpaces, tags: profile.tags,
-                                   actionCount: script.actions.count, segments: reports, settingsFile: check.file, settings: check.findings)
+                                   actionCount: script.actions.count, segments: reports, pinyin: words, settingsFile: check.file, settings: check.findings)
         var message = "Compiled \(name): \(script.actions.count) actions in \(segments.count) segment(s) using \(profile.name) rules from \(profile.rulesSource)."
+        if !words.isEmpty { message += " Check the \(words.count) pinyin reading(s) listed; correct one with --pinyin TEXT=LETTERS." }
         let warnings = check.findings.filter { $0.severity == "warning" }.count
         if warnings > 0 { message += " \(warnings) editor setting(s) need attention before the demo; see settings." }
         var response = ControlResponse(message: message, outputPath: output.path)

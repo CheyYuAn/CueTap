@@ -11,8 +11,18 @@ final class DemoController {
     private(set) var segmentIndex = 0
     private(set) var segmentPosition = 0
     var segmentCount: Int { segments.count }
+    var usesChinese: Bool { segments.contains(where: \.usesChinese) }
     var segmentName: String { segments[segmentIndex].name }
     var segmentActionCount: Int { segments[segmentIndex].actions.count }
+    /// The language in force at the current position of a playing segment.
+    private var playingLanguage: InputLanguage = .english
+    /// Everything outside a playing segment is English, including the waits between segments.
+    var language: InputLanguage { state == .playing ? playingLanguage : .english }
+    /// The language the next action switches to, when the next action is a switch.
+    var pendingSwitch: InputLanguage? {
+        guard state == .playing, case .switchInput(let target) = segments[segmentIndex].actions[segmentPosition] else { return nil }
+        return target
+    }
     private var waitingForPointerRelease = false
     private var hotkey: DemoHotkey
     private var downKeys: Set<UInt16> = []
@@ -39,6 +49,7 @@ final class DemoController {
         guard state == .waiting, let frontmostPID, segmentIndex + 1 < segments.count else { return }
         segmentIndex += 1
         segmentPosition = 0
+        playingLanguage = .english
         targetPID = frontmostPID
         state = .arming
         waitingForPointerRelease = true
@@ -91,6 +102,23 @@ final class DemoController {
         waitingForHotkeyRelease = false
     }
 
+    /// The user pressed the real Chinese/English key, which arrives as a changed input source rather than a key.
+    func completePendingSwitch() {
+        guard pendingSwitch != nil else { return }
+        _ = takeAction()
+    }
+
+    private func takeAction() -> DemoAction {
+        let action = segments[segmentIndex].actions[segmentPosition]
+        if case .switchInput(let target) = action { playingLanguage = target }
+        position += 1
+        segmentPosition += 1
+        if segmentPosition == segmentActionCount {
+            state = segmentIndex + 1 < segments.count ? .waiting : .complete
+        }
+        return action
+    }
+
     /// `frontmostPID` is only evaluated when the answer matters. An idle resident sees every key the
     /// user types all day, and asking which application is frontmost is not free; off needs it for
     /// the one keystroke that is the hotkey.
@@ -115,6 +143,7 @@ final class DemoController {
                 position = 0
                 segmentIndex = 0
                 segmentPosition = 0
+                playingLanguage = .english
                 waitingForPointerRelease = false
                 targetPID = frontmostPID
                 state = .arming
@@ -137,12 +166,8 @@ final class DemoController {
             if suppressedKeys.contains(input.keyCode) { result.suppress = true }
             if intercepting { suppressedKeys.insert(input.keyCode) }
             if state == .playing, !gating, !input.isRepeat, !wasDown {
-                result.action = segments[segmentIndex].actions[segmentPosition]
-                position += 1
-                segmentPosition += 1
-                if segmentPosition == segmentActionCount {
-                    state = segmentIndex + 1 < segments.count ? .waiting : .complete
-                }
+                result.action = takeAction()
+                result.language = playingLanguage
             }
         }
 

@@ -66,6 +66,12 @@ struct Doctor {
                     if example.isBuiltIn { origin = "the built-in example" }
                 }
                 findings.append(DiagnosticFinding(id: "configuration", severity: "pass", message: "\(script.name): \(script.actions.count) actions at \(origin)."))
+                if let pinyin = access.pinyinInputSource {
+                    let missing = script.usesChinese ? "error" : "info"
+                    findings.append(DiagnosticFinding(id: "pinyin_input_source", severity: pinyin ? "pass" : missing,
+                                                      message: pinyin ? "Pinyin - Simplified is enabled." : "Pinyin - Simplified is not enabled; \(script.usesChinese ? "the selected configuration needs it" : "only configurations that type Chinese need it").",
+                                                      suggestion: pinyin ? nil : "To type Chinese, add Chinese, Simplified > Pinyin - Simplified in System Settings > Keyboard > Input Sources."))
+                }
             } catch {
                 findings.append(DiagnosticFinding(id: "configuration", severity: "error", message: String(describing: error), suggestion: selected == nil ? "Restore the bundled html-demo.json or start with --script FILE." : "Restore this file or import a valid configuration with load FILE (running) or start --script FILE (stopped)."))
             }

@@ -33,6 +33,7 @@ final class DemoControllerTests: XCTestCase {
             case .left: cursor -= 1; leftCount += 1
             case .right: cursor += 1
             case .backspace: if cursor > 0 { text.remove(at: cursor - 1); cursor -= 1 }
+            case .switchInput, .commit: XCTFail("the example is English only")
             }
         }
         XCTAssertEqual(actions.count, 38)
@@ -214,6 +215,41 @@ final class DemoControllerTests: XCTestCase {
         let controller = DemoController(actions: actions)
         XCTAssertFalse(send(controller, .down, 15, flags: [.command, .shift, .option]).suppress)
         XCTAssertEqual(controller.state, .off)
+    }
+
+    func testSwitchStepChangesTheLanguageByAnyKeyOrByTheRealSwitchKey() {
+        let chinese: [DemoAction] = [.switchInput(.chinese), .character("a"), .commit("啊", letters: 1)]
+        let controller = DemoController(segments: [DemoSegment(name: "One", actions: chinese + [.switchInput(.english), .character("x")] + chinese),
+                                                   DemoSegment(name: "Two", actions: chinese)])
+        toggle(controller)
+        XCTAssertEqual(controller.language, .english)
+        XCTAssertEqual(controller.pendingSwitch, .chinese)
+        let first = send(controller, .down)
+        XCTAssertEqual(first.action, .switchInput(.chinese))
+        XCTAssertEqual(first.language, .chinese)
+        send(controller, .up)
+        XCTAssertNil(controller.pendingSwitch)
+        controller.completePendingSwitch()
+        XCTAssertEqual(controller.position, 1, "no switch is pending, so nothing is skipped")
+        for _ in 0..<2 { XCTAssertEqual(send(controller, .down).language, .chinese); send(controller, .up) }
+
+        // The system switched on its own; the next key already types the character after the switch.
+        XCTAssertEqual(controller.pendingSwitch, .english)
+        controller.completePendingSwitch()
+        XCTAssertEqual(controller.language, .english)
+        XCTAssertEqual(send(controller, .down).action, .character("x"))
+        send(controller, .up)
+
+        for _ in 0..<2 { send(controller, .down); send(controller, .up) }
+        let last = send(controller, .down)
+        XCTAssertEqual(last.action, .commit("啊", letters: 1))
+        XCTAssertEqual(last.language, .chinese, "the text is still sent in the language it was spelled in")
+        XCTAssertEqual(controller.state, .waiting)
+        XCTAssertEqual(controller.language, .english)
+        send(controller, .up)
+        controller.advanceSegment(frontmostPID: 100, modifiers: [])
+        XCTAssertEqual(controller.state, .playing)
+        XCTAssertEqual(controller.language, .english, "every segment starts in English")
     }
 
     func testEmptyActionsFinishAfterHotkeyReleaseWithoutIndexing() {

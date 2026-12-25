@@ -42,6 +42,34 @@ final class DemoScriptTests: XCTestCase {
         }
     }
 
+    func testInputSwitchAndPinyinExpandToOnePressPerKey() throws {
+        let script = try decode(#"[{"type":"text","value":"/ "},{"type":"input","language":"chinese"},{"type":"pinyin","letters":"nihao","text":"你好"},{"type":"text","value":"， 1\n"},{"type":"input","language":"english"},{"type":"text","value":"x"}]"#)
+        let expected: [DemoAction] = [.character("/"), .character(" "), .switchInput(.chinese)] + "nihao".map(DemoAction.character)
+            + [.commit("你好", letters: 5), .commit("，", letters: 0), .character(" "), .character("1"), .enter, .switchInput(.english), .character("x")]
+        XCTAssertEqual(script.actions, expected)
+        XCTAssertTrue(script.usesChinese)
+        XCTAssertFalse(try decode(#"[{"type":"text","value":"A"}]"#).usesChinese)
+    }
+
+    func testChineseEntriesAreRejectedOutsideTheirLanguageOrShape() {
+        let input = #"{"type":"input","language":"chinese"}"#
+        for entry in [#"{"type":"text","value":"a"}"#, #"{"type":"text","value":"1,"}"#, input,
+                      #"{"type":"pinyin","letters":"NiHao","text":"你好"}"#, #"{"type":"pinyin","letters":"","text":"你好"}"#,
+                      #"{"type":"pinyin","letters":"nihao","text":"hi"}"#, #"{"type":"pinyin","letters":"nihao","text":""}"#,
+                      #"{"type":"pinyin","letters":"nihao"}"#, #"{"type":"pinyin","letters":"nihao","text":"你好","count":2}"#,
+                      #"{"type":"input","language":"french"}"#, #"{"type":"input","language":"english","key":"left"}"#] {
+            XCTAssertThrowsError(try decode("[\(input),\(entry)]"), entry) { error in
+                XCTAssertTrue("\(error)".contains("actions[1]"), "\(error)")
+            }
+        }
+        for entry in [#"{"type":"pinyin","letters":"nihao","text":"你好"}"#, #"{"type":"text","value":"，"}"#, #"{"type":"input","language":"english"}"#] {
+            XCTAssertThrowsError(try decode("[\(entry)]"), entry)
+        }
+        // A new segment is back in English whatever the previous one ended in.
+        let json = "{\"version\":2,\"name\":\"two\",\"segments\":[{\"name\":\"a\",\"actions\":[\(input)]},{\"name\":\"b\",\"actions\":[{\"type\":\"text\",\"value\":\"，\"}]}]}"
+        XCTAssertThrowsError(try DemoScript.decode(Data(json.utf8)))
+    }
+
     func testNewlinesAndTabsPreserveExplicitWhitespace() throws {
         let script = try decode(#"[{"type":"text","value":"a\r\n  b\n\tc"}]"#)
         XCTAssertEqual(script.actions, [.character("a"), .enter, .character(" "), .character(" "), .character("b"), .enter, .tab, .character("c")])

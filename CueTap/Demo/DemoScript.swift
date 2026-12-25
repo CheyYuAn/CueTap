@@ -5,6 +5,7 @@ struct DemoScript {
     var description: String = ""
     let segments: [DemoSegment]
     var actions: [DemoAction] { segments.flatMap(\.actions) }
+    var usesChinese: Bool { segments.contains(where: \.usesChinese) }
 
     init(name: String, description: String = "", actions: [DemoAction]) {
         self.init(name: name, description: description, segments: [DemoSegment(name: name, actions: actions)])
@@ -81,12 +82,13 @@ struct DemoScript {
 
     private static func expand(_ entries: [Entry], prefix: String, total: inout Int) throws -> [DemoAction] {
         var actions: [DemoAction] = []
+        var language = InputLanguage.english
         for (index, entry) in entries.enumerated() {
             let location = "\(prefix)[\(index)]"
             let expanded: [DemoAction]
             switch entry.type {
             case "text":
-                guard let value = entry.value, !value.isEmpty, entry.key == nil, entry.count == nil else {
+                guard let value = entry.value, !value.isEmpty, entry.fields == ["value"] else {
                     throw ScriptError("\(location): text requires only type and a nonempty value.")
                 }
                 let normalized = value.replacingOccurrences(of: "\r\n", with: "\n")
@@ -96,13 +98,17 @@ struct DemoScript {
                 expanded = try normalized.enumerated().map { offset, character in
                     if character == "\n" { return .enter }
                     if character == "\t" { return .tab }
-                    guard USKeyboardLayout.stroke(for: character) != nil else {
-                        throw ScriptError("\(location).value: unsupported character at position \(offset + 1); use printable ASCII, newline or Tab.")
+                    let isPunctuation = ChineseInput.punctuation.contains(character)
+                    guard isPunctuation || USKeyboardLayout.stroke(for: character) != nil else {
+                        throw ScriptError("\(location).value: unsupported character at position \(offset + 1); use printable ASCII, newline, Tab or full-width Chinese punctuation. Chinese characters need a pinyin entry.")
                     }
-                    return .character(character)
+                    if let needed = ChineseInput.language(for: character), needed != language {
+                        throw ScriptError("\(location).value: the character at position \(offset + 1) needs \(needed.rawValue) input, but the input is \(language.rawValue) here; add an input entry before it.")
+                    }
+                    return isPunctuation ? .commit(String(character), letters: 0) : .character(character)
                 }
             case "key":
-                guard let key = entry.key, entry.value == nil else {
+                guard let key = entry.key, entry.fields.subtracting(["count"]) == ["key"] else {
                     throw ScriptError("\(location): key requires type, key and optional count only.")
                 }
                 let action: DemoAction
@@ -119,7 +125,35 @@ struct DemoScript {
                     throw ScriptError("\(location).count: count must be positive and total expansion must not exceed \(maximumActions) actions.")
                 }
                 expanded = Array(repeating: action, count: count)
-            default: throw ScriptError("\(location).type: only text or key is supported.")
+            case "input":
+                guard let name = entry.language, entry.fields == ["language"] else {
+                    throw ScriptError("\(location): input requires only type and language.")
+                }
+                guard let target = InputLanguage(rawValue: name) else {
+                    throw ScriptError("\(location).language: supported languages are chinese and english.")
+                }
+                // One press of the Chinese/English key always changes something, and every segment starts in English.
+                guard target != language else { throw ScriptError("\(location).language: the input is already \(name) here.") }
+                language = target
+                expanded = [.switchInput(target)]
+            case "pinyin":
+                guard let letters = entry.letters, let text = entry.text, entry.fields == ["letters", "text"] else {
+                    throw ScriptError("\(location): pinyin requires only type, letters and text.")
+                }
+                guard ChineseInput.isPinyin(letters) else {
+                    throw ScriptError("\(location).letters: use lowercase a-z only, without tones or spaces; type v for ü.")
+                }
+                guard ChineseInput.isWord(text) else {
+                    throw ScriptError("\(location).text: use 1 to \(ChineseInput.maximumTextLength) Chinese characters; punctuation goes in a text entry.")
+                }
+                guard language == .chinese else {
+                    throw ScriptError("\(location): pinyin needs chinese input; add an input entry before it.")
+                }
+                expanded = letters.map(DemoAction.character) + [.commit(text, letters: letters.count)]
+            default: throw ScriptError("\(location).type: only text, key, input or pinyin is supported.")
+            }
+            guard expanded.count <= maximumActions - total - actions.count else {
+                throw ScriptError("\(location): expansion must not exceed \(maximumActions) actions.")
             }
             actions.append(contentsOf: expanded)
         }
@@ -194,13 +228,22 @@ struct DemoScript {
         let value: String?
         let key: String?
         let count: Int?
-        enum CodingKeys: String, CodingKey { case type, value, key, count }
+        let language: String?
+        let letters: String?
+        let text: String?
+        /// The fields present besides type; each type accepts its own set and nothing more.
+        let fields: Set<String>
+        enum CodingKeys: String, CodingKey, CaseIterable { case type, value, key, count, language, letters, text }
         init(from decoder: Decoder) throws {
-            try validateFields(decoder, allowed: ["type", "value", "key", "count"])
+            try validateFields(decoder, allowed: Set(CodingKeys.allCases.map(\.rawValue)))
             let fields = try decoder.container(keyedBy: CodingKeys.self)
+            self.fields = Set(fields.allKeys.map(\.rawValue)).subtracting(["type"])
             type = try fields.decode(String.self, forKey: .type)
             value = try fields.decodeIfPresent(String.self, forKey: .value)
             key = try fields.decodeIfPresent(String.self, forKey: .key)
+            language = try fields.decodeIfPresent(String.self, forKey: .language)
+            letters = try fields.decodeIfPresent(String.self, forKey: .letters)
+            text = try fields.decodeIfPresent(String.self, forKey: .text)
             if let number = try fields.decodeIfPresent(Double.self, forKey: .count) {
                 guard number >= 1, number <= Double(maximumActions), number.rounded() == number else {
                     throw ScriptError("\(path(decoder.codingPath)).count: must be an integer between 1 and \(maximumActions).")

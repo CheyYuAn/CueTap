@@ -5,7 +5,16 @@ import Foundation
 protocol InputSourceAccess {
     func currentID() throws -> String
     func englishID() throws -> String
+    func pinyinID() throws -> String
     func select(_ identifier: String) throws
+}
+
+extension InputSourceAccess {
+    /// Refuse a script that needs pinyin before it is selected, instead of failing during the demo.
+    func checkSupport(for script: DemoScript) throws {
+        guard script.usesChinese, (try? pinyinID()) == nil else { return }
+        throw ControlError("pinyin_unavailable", "\(script.name) types Chinese, and the system's Simplified Pinyin input source is not enabled. Add Chinese, Simplified > Pinyin - Simplified in System Settings > Keyboard > Input Sources, or choose another configuration.")
+    }
 }
 
 struct SystemInputSourceAccess: InputSourceAccess {
@@ -35,6 +44,14 @@ struct SystemInputSourceAccess: InputSourceAccess {
             if enabledSource(id) != nil { return id }
         }
         throw SessionError.unavailable("No enabled ABC or U.S. input source. Add one in System Settings before enabling a demo.")
+    }
+
+    func pinyinID() throws -> String {
+        let id = "com.apple.inputmethod.SCIM.ITABC"
+        guard enabledSource(id) != nil else {
+            throw SessionError.unavailable("The Pinyin - Simplified input source is not enabled. Add it in System Settings before typing Chinese.")
+        }
+        return id
     }
 
     func select(_ identifier: String) throws {

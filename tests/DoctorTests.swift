@@ -38,6 +38,22 @@ final class DoctorTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: paths.settings), saved)
     }
 
+    func testMissingPinyinIsAnErrorOnlyForAConfigurationThatNeedsIt() throws {
+        var access = ready
+        access.pinyinInputSource = false
+        func severity() -> String? {
+            Doctor(executable: executable, paths: paths, permissions: { access }, queryResident: absent).run()
+                .diagnostics?.findings.first { $0.id == "pinyin_input_source" }?.severity
+        }
+        XCTAssertEqual(severity(), "info")
+        let chinese = root.appendingPathComponent("chinese.json")
+        try Data(#"{"version":1,"name":"c","actions":[{"type":"input","language":"chinese"},{"type":"pinyin","letters":"ni","text":"你"}]}"#.utf8).write(to: chinese)
+        try paths.save(RuntimeSettings(configurationPath: chinese.path))
+        XCTAssertEqual(severity(), "error")
+        access.pinyinInputSource = true
+        XCTAssertEqual(severity(), "pass")
+    }
+
     func testResidentPermissionsAreUsedWithoutChangingTheLiveState() throws {
         let live = RuntimeStatus(running: true, pid: 123, executable: executable.path, state: "on", phase: "playing", ready: true,
                                  configurationPath: root.appendingPathComponent("html-demo.json").path, position: 9, hotkey: "cmd+shift+r", permissions: ready)

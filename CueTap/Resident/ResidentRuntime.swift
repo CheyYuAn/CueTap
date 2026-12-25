@@ -31,7 +31,8 @@ final class ResidentRuntime {
 
     static func permissions() -> PermissionStatus {
         PermissionStatus(listen: CGPreflightListenEventAccess(), post: CGPreflightPostEventAccess(),
-                         secureInput: IsSecureEventInputEnabled(), englishInputSource: (try? SystemInputSourceAccess().englishID()) != nil)
+                         secureInput: IsSecureEventInputEnabled(), englishInputSource: (try? SystemInputSourceAccess().englishID()) != nil,
+                         pinyinInputSource: (try? SystemInputSourceAccess().pinyinID()) != nil)
     }
 
     func run() throws {
@@ -120,6 +121,13 @@ final class ResidentRuntime {
                              segmentPosition: session.segmentPosition, segmentActionCount: session.segmentActionCount)
     }
 
+    /// Refuses a configuration this Mac cannot type before anything is saved or switched.
+    private func select(_ url: URL, settings: RuntimeSettings) throws -> ConfigurationStore.Selection {
+        let file = try DemoScript.readFile(from: url)
+        try SystemInputSourceAccess().checkSupport(for: file.script)
+        return try ConfigurationStore(paths: paths).select(file, from: url, settings: settings)
+    }
+
     private func handle(_ request: ControlRequest) -> ControlResponse {
         do {
             switch request.command {
@@ -137,7 +145,7 @@ final class ResidentRuntime {
                 let url = try store.resolve(selector)
                 switch command.operation {
                 case .use:
-                    let selection = try store.select(from: url, settings: settings)
+                    let selection = try select(url, settings: settings)
                     try session.configure(segments: selection.script.segments, hotkey: DemoHotkey(selection.settings.hotkey), advanceShortcut: SegmentAdvanceShortcut(selection.settings.advanceShortcut))
                     settings = selection.settings
                     script = selection.script
@@ -172,7 +180,7 @@ final class ResidentRuntime {
                         guard let value = request.value, value.hasPrefix("/") else { throw ControlError("invalid_request", "Configuration path must be absolute.") }
                         nextURL = URL(fileURLWithPath: value)
                     }
-                    let selection = try ConfigurationStore(paths: paths).select(from: nextURL, settings: nextSettings)
+                    let selection = try select(nextURL, settings: nextSettings)
                     nextScript = selection.script
                     nextURL = selection.url
                     nextSettings = selection.settings

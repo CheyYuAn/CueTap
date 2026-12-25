@@ -47,9 +47,12 @@ extension CommandRunner {
     compile profiles are vscode-<language id>: every language VS Code defines is bundled, an installed VS Code adds its extensions' languages;
     plain is a text field without editor behaviour (terminal, browser field, notes): indentation is typed, nothing is closed for you;
     --rules FILE loads any language-configuration.json. Tag languages get tag pairing; --tags/--no-tags override.
-    compile options: --name, --description, --tab-size N, --tabs, --force; each TARGET becomes one segment.
+    compile options: --name, --description, --tab-size N, --tabs, --pinyin TEXT=LETTERS, --force; each TARGET becomes one segment.
     compile types pairs and tags as both halves plus Left, leaves indentation to the editor and fixes it with Tab or Backspace,
     and reports VS Code user settings that would break the demo.
+    Chinese is typed in pinyin: one press per letter, one press that commits the word, and one press to switch input
+    like the Chinese/English key. compile picks the readings and lists them; correct one with --pinyin 重庆=chongqing, repeatable.
+    Configurations with Chinese need the Pinyin - Simplified input source; all others use only ABC or U.S.
     diff exits 1 with text_mismatch and the first differing line and column of each pair that differs; a trailing newline is reported, not counted.
     Hotkeys support cmd/ctrl/option/shift and a-z or 0-9; use two modifiers including cmd or ctrl.
     System and application shortcut conflicts require manual testing.

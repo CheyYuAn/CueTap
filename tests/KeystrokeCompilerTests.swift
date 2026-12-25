@@ -7,15 +7,17 @@ final class KeystrokeCompilerTests: XCTestCase {
     }
 
     private func replay(_ segment: KeystrokeCompiler.Segment, language: String) throws -> String {
-        var editor = VirtualEditor(profile: try CompileFixture.profile(language))
-        for entry in segment.entries {
-            switch entry {
-            case .text(let value): for character in value { editor.apply(.character(character)) }
-            case .key(let key, let count):
-                let action: DemoAction = [ "left": .left, "right": .right, "enter": .enter, "tab": .tab, "backspace": .backspace][key]!
-                for _ in 0..<count { editor.apply(action) }
-            }
-        }
+        try replay(segment, profile: CompileFixture.profile(language))
+    }
+
+    /// Through the written JSON and its expansion, the way a demo gets its actions: pinyin letters
+    /// land in the document and the commit takes them back.
+    private func replay(_ segment: KeystrokeCompiler.Segment, profile: EditorProfile) throws -> String {
+        let rendered = ConfigurationWriter.render(name: "replay", description: "", segments: [(name: "one", description: "", entries: segment.entries)])
+        let actions = try DemoScript.decode(Data(rendered.utf8)).actions
+        XCTAssertEqual(actions.count, segment.actionCount)
+        var editor = VirtualEditor(profile: profile)
+        for action in actions { editor.apply(action) }
         return editor.text
     }
 
@@ -81,11 +83,43 @@ final class KeystrokeCompilerTests: XCTestCase {
         XCTAssertEqual(segment.entries, [.text("x = a) + b"), .key("enter", 1), .text("s = 'it")])
     }
 
-    func testNonASCIIAndInlineTabsAreRejectedWithPositions() throws {
-        XCTAssertThrowsError(try compile("printf(\"猜 1-100：\");")) { error in
+    func testChineseIsSpelledWordByWordAndSwitchesOnlyWhereNeeded() throws {
+        let target = "# 你好 2026\nprint(\"你好，世界 {n}\")"
+        let segment = try compile(target, language: "python")
+        let hello = ActionEntry.pinyin(PinyinWord(text: "你好", letters: "nihao"))
+        XCTAssertEqual(segment.entries, [
+            .text("# "), .input(.chinese), hello, .text(" 2026"), .key("enter", 1),
+            .input(.english), .text("print"), .text("()"), .key("left", 1), .text("\"\""), .key("left", 1),
+            .input(.chinese), hello, .text("，"), .pinyin(PinyinWord(text: "世界", letters: "shijie")), .text(" "),
+            .input(.english), .text("{}"), .key("left", 1), .text("n"), .key("right", 3),
+        ], "space, digits and Enter need no switch, and pairs are typed in English")
+        XCTAssertEqual(try replay(segment, language: "python"), target)
+    }
+
+    func testChineseInsideTagsKeepsThePairs() throws {
+        let target = "<p title=\"标题\">长大<b>重庆</b></p>"
+        let segment = try compile(target, language: "html")
+        XCTAssertEqual(try replay(segment, language: "html"), target)
+        XCTAssertEqual(segment.entries.first, .text("<p></p>"))
+        XCTAssertTrue(segment.entries.contains(.text("<b></b>")))
+    }
+
+    func testReadingsAreTakenPerWordAndCanBeOverridden() {
+        func letters(_ text: String, _ overrides: [String: String] = [:]) -> [String] {
+            PinyinReader(overrides: overrides).words(in: Array(text)).sorted { $0.key < $1.key }.map(\.value.letters)
+        }
+        XCTAssertEqual(letters("银行，重庆，长大，音乐，女儿，策略"), ["yinhang", "chongqing", "zhangda", "yinyue", "nver", "celve"])
+        XCTAssertEqual(letters("每一行代码", ["一行": "yihang"]), ["mei", "yihang", "daima"])
+        XCTAssertEqual(letters("行数", ["行数": "hangshu"]), ["hangshu"], "an override may join several words")
+        XCTAssertEqual(letters("归还", ["还": "hai"]), ["guihuan"], "but it never cuts a word apart")
+    }
+
+    func testUnsupportedCharactersAndInlineTabsAreRejectedWithPositions() throws {
+        XCTAssertThrowsError(try compile("printf(\"猜 1-100😀カ\");")) { error in
             XCTAssertEqual((error as? ControlError)?.code, "unsupported_character")
-            XCTAssertTrue(String(describing: error).contains("line 1 column 9"), String(describing: error))
-            XCTAssertTrue(String(describing: error).contains("U+FF1A"))
+            XCTAssertTrue(String(describing: error).contains("contains 2 character(s)"), String(describing: error))
+            XCTAssertTrue(String(describing: error).contains("line 1 column 16"), String(describing: error))
+            XCTAssertTrue(String(describing: error).contains("U+1F600"))
         }
         XCTAssertThrowsError(try compile("int\tx;")) { error in XCTAssertEqual((error as? ControlError)?.code, "unsupported_tab") }
     }
@@ -192,16 +226,7 @@ final class KeystrokeCompilerTests: XCTestCase {
         profile.embedded = ["script": try CompileFixture.profile("cpp").rules]
         let target = "<script>\n    function f(a) {\n        return a + 1; // (not a tag) <b>\n    }\n</script>\n<p>x</p>"
         let segment = try KeystrokeCompiler(profile: profile).compile(target, name: "embedded")
-        var editor = VirtualEditor(profile: profile)
-        for entry in segment.entries {
-            switch entry {
-            case .text(let value): for character in value { editor.apply(.character(character)) }
-            case .key(let key, let count):
-                let action: DemoAction = ["left": .left, "right": .right, "enter": .enter, "tab": .tab, "backspace": .backspace][key]!
-                for _ in 0..<count { editor.apply(action) }
-            }
-        }
-        XCTAssertEqual(editor.text, target)
+        XCTAssertEqual(try replay(segment, profile: profile), target)
         XCTAssertTrue(segment.entries.contains(.text("function f")), "script content is code, not tags")
         XCTAssertTrue(segment.entries.contains(.text("return a + 1; // (not a tag) <b>")), "a line comment inside script is typed as is")
         XCTAssertEqual(segment.entries.first, .text("<script></script>"))
@@ -211,33 +236,17 @@ final class KeystrokeCompilerTests: XCTestCase {
         let target = "Dear team,\n\n    First point: ship it (soon).\n    Second point: \"quotes\" stay pairs.\n\nThanks\n"
         let profile = EditorProfile.plainProfile
         let segment = try KeystrokeCompiler(profile: profile).compile(target, name: "note.txt")
-        var editor = VirtualEditor(profile: profile)
-        for entry in segment.entries {
-            switch entry {
-            case .text(let value): for character in value { editor.apply(.character(character)) }
-            case .key(let key, let count):
-                XCTAssertTrue(["left", "right", "enter"].contains(key), "plain profiles type indentation instead of pressing \(key)")
-                let action: DemoAction = ["left": .left, "right": .right, "enter": .enter, "tab": .tab, "backspace": .backspace][key]!
-                for _ in 0..<count { editor.apply(action) }
-            }
+        for case .key(let key, _) in segment.entries {
+            XCTAssertTrue(["left", "right", "enter"].contains(key), "plain profiles type indentation instead of pressing \(key)")
         }
-        XCTAssertEqual(editor.text + "\n", target)
+        XCTAssertEqual(try replay(segment, profile: profile) + "\n", target)
         XCTAssertTrue(segment.entries.contains(.text("()")), "pairs are still typed as pairs")
         XCTAssertTrue(segment.entries.contains { if case .text(let value) = $0 { return value.hasPrefix("    First point: ship it") }; return false }, "indentation is typed as text")
         XCTAssertFalse(segment.entries.contains(.text("''")), "apostrophes never pair in plain text")
 
         let shell = "if [ -f config ]; then\n    source config\nfi\n"
         let shellSegment = try KeystrokeCompiler(profile: profile).compile(shell, name: "run.sh")
-        var terminal = VirtualEditor(profile: profile)
-        for entry in shellSegment.entries {
-            switch entry {
-            case .text(let value): for character in value { terminal.apply(.character(character)) }
-            case .key(let key, let count):
-                let action: DemoAction = ["left": .left, "right": .right, "enter": .enter, "tab": .tab, "backspace": .backspace][key]!
-                for _ in 0..<count { terminal.apply(action) }
-            }
-        }
-        XCTAssertEqual(terminal.text + "\n", shell)
+        XCTAssertEqual(try replay(shellSegment, profile: profile) + "\n", shell)
     }
 
     func testRenderedConfigurationDecodesAndKeepsTheHandWrittenLayout() throws {

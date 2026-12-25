@@ -52,6 +52,7 @@ final class KeyboardSessionIntegrationTests: XCTestCase {
             case .enter: return 36
             case .tab: return 48
             case .backspace: return 51
+            case .switchInput, .commit: preconditionFailure("The bundled example is English only.")
             }
         }
         try exercise(scriptURL: file, expectedKeys: keys, segmentBoundaries: [38, 76])

@@ -87,6 +87,10 @@ struct VirtualEditor {
         case .enter: enter()
         case .tab: tab()
         case .backspace: backspace()
+        case .switchInput: edited = false
+        case .commit(let text, let letters):
+            for _ in 0..<letters { backspace() }
+            for character in text { type(character) }
         case .left:
             edited = false
             if column > 0 { column -= 1 }

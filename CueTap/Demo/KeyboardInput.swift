@@ -22,5 +22,7 @@ struct KeyboardInput {
 struct InputDecision {
     var suppress = false
     var action: DemoAction?
+    /// The input language the action needs, which can differ from what the controller wants next.
+    var language: InputLanguage?
     var neutralizeModifiers = false
 }

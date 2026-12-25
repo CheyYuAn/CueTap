@@ -1,20 +1,24 @@
 import Foundation
 
-/// One entry of the generated JSON: a text run or a repeated key.
+/// One entry of the generated JSON.
 enum ActionEntry: Equatable {
     case text(String)
     case key(String, Int)
+    case input(InputLanguage)
+    case pinyin(PinyinWord)
 }
 
 /// Turns target text into the keystrokes that produce it in an editor described by a profile.
 /// Pairs are typed as both halves and a step back inside, tags as an empty element with the
 /// attributes filled in afterwards; indentation is left to the editor and corrected with Tab or
 /// Backspace only when the editor's prediction differs from the target; a closing bracket or tag the
-/// editor already holds is walked over with Right instead of typed. The result is replayed through
-/// the editor model before it is returned, so a sequence that would not reproduce the target is a
-/// compile failure rather than a surprise during the demo.
+/// editor already holds is walked over with Right instead of typed. Chinese is spelled in pinyin word
+/// by word, with a switch of the input language where the next character needs the other one. The result
+/// is replayed through the editor model before it is returned, so a sequence that would not reproduce
+/// the target is a compile failure rather than a surprise during the demo.
 struct KeystrokeCompiler {
     let profile: EditorProfile
+    var pinyin = PinyinReader()
 
     struct Segment {
         let name: String
@@ -29,9 +33,10 @@ struct KeystrokeCompiler {
         var dropped = false
         if text.hasSuffix("\n") { text.removeLast(); dropped = true }
         let characters = Array(text)
-        try checkCharacters(characters, name: name)
+        let words = pinyin.words(in: characters)
+        try checkCharacters(characters, words: words, name: name)
         let analysis = SourceLexer(rules: profile.rules, tags: profile.tags, embedded: profile.embedded).analyze(characters)
-        var session = Session(profile: profile, characters: characters, analysis: analysis)
+        var session = Session(profile: profile, characters: characters, words: words, analysis: analysis)
         let lineCount = characters.filter { $0 == "\n" }.count + 1
         var position = 0
         var lineNumber = 1
@@ -65,19 +70,21 @@ struct KeystrokeCompiler {
         return Segment(name: name, entries: session.entries, actionCount: session.actionCount, lineCount: lineCount, droppedTrailingNewline: dropped)
     }
 
-    private func checkCharacters(_ characters: [Character], name: String) throws {
+    private func checkCharacters(_ characters: [Character], words: [Int: PinyinWord], name: String) throws {
         var problems: [String] = []
         var line = 1, column = 1
-        for character in characters {
+        var spelledUntil = 0
+        for (index, character) in characters.enumerated() {
+            if let word = words[index] { spelledUntil = index + word.text.count }
             if character == "\n" { line += 1; column = 1; continue }
-            if character != "\t", USKeyboardLayout.stroke(for: character) == nil {
+            if character != "\t", index >= spelledUntil, !ChineseInput.punctuation.contains(character), USKeyboardLayout.stroke(for: character) == nil {
                 let scalars = character.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
                 problems.append("line \(line) column \(column): \(character) (\(scalars))")
             }
             column += 1
         }
         guard problems.isEmpty else {
-            throw ControlError("unsupported_character", "\(name) contains \(problems.count) character(s) CueTap cannot type; only printable ASCII, newline and tab are supported. Ask the user how to replace them: " + problems.prefix(20).joined(separator: "; ") + (problems.count > 20 ? "; ..." : ""))
+            throw ControlError("unsupported_character", "\(name) contains \(problems.count) character(s) CueTap cannot type; only printable ASCII, newline, tab, Chinese characters with a pinyin reading and full-width Chinese punctuation are supported. Ask the user how to replace them: " + problems.prefix(20).joined(separator: "; ") + (problems.count > 20 ? "; ..." : ""))
         }
     }
 
@@ -85,16 +92,19 @@ struct KeystrokeCompiler {
     private struct Session {
         var editor: VirtualEditor
         let characters: [Character]
+        let words: [Int: PinyinWord]
         let analysis: SourceLexer.Analysis
         var entries: [ActionEntry] = []
         var actionCount = 0
         var done = false
         private var startNewText = true
+        private var language = InputLanguage.english
         private let lastNewline: Int
 
-        init(profile: EditorProfile, characters: [Character], analysis: SourceLexer.Analysis) {
+        init(profile: EditorProfile, characters: [Character], words: [Int: PinyinWord], analysis: SourceLexer.Analysis) {
             editor = VirtualEditor(profile: profile)
             self.characters = characters
+            self.words = words
             self.analysis = analysis
             lastNewline = characters.lastIndex(of: "\n") ?? -1
         }
@@ -109,7 +119,31 @@ struct KeystrokeCompiler {
             return editor.remainder.elementsEqual(characters[position...])
         }
 
+        /// Digits, spaces and keys come out the same in both languages, so the switch waits until a
+        /// character really needs it.
+        private mutating func switchInput(to needed: InputLanguage?) {
+            guard let needed, needed != language else { return }
+            language = needed
+            entries.append(.input(needed))
+            actionCount += 1
+        }
+
+        /// Type what stands at this position of the target, a whole word when it is Chinese, and
+        /// return the position after it.
+        private mutating func emitTarget(at position: Int) -> Int {
+            guard let word = words[position] else {
+                emitCharacter(characters[position])
+                return position + 1
+            }
+            switchInput(to: .chinese)
+            for character in word.text { editor.apply(.character(character)) }
+            entries.append(.pinyin(word))
+            actionCount += word.letters.count + 1
+            return position + word.text.count
+        }
+
         mutating func emitCharacter(_ character: Character) {
+            switchInput(to: ChineseInput.language(for: character))
             editor.apply(.character(character))
             actionCount += 1
             if !startNewText, case .text(let value) = entries.last { entries[entries.count - 1] = .text(value + String(character)) }
@@ -118,10 +152,13 @@ struct KeystrokeCompiler {
         }
 
         /// Both halves of a pair as one entry, then a step back inside.
-        mutating func emitPair(open: String, close: String, stepBack: Int? = nil) {
-            for character in open + close { editor.apply(.character(character)); actionCount += 1 }
-            entries.append(.text(open + close))
-            emitKey(.left, count: stepBack ?? close.count)
+        mutating func emitPair(_ ranges: [ClosedRange<Int>], stepBack: Int) {
+            startNewText = true
+            for range in ranges {
+                var position = range.lowerBound
+                while position <= range.upperBound { position = emitTarget(at: position) }
+            }
+            emitKey(.left, count: stepBack)
         }
 
         mutating func emitKey(_ action: DemoAction, count: Int = 1) {
@@ -133,7 +170,7 @@ struct KeystrokeCompiler {
             case .enter: name = "enter"
             case .tab: name = "tab"
             case .backspace: name = "backspace"
-            case .character: return
+            case .character, .switchInput, .commit: return
             }
             for _ in 0..<count { editor.apply(action) }
             actionCount += count
@@ -164,10 +201,9 @@ struct KeystrokeCompiler {
                 if let tag = analysis.openingTags[position] {
                     // The element as an empty pair first, then back inside the opening tag for its
                     // attributes, then over the > for the content.
-                    let openText = String(characters[position..<tag.attributesStart]) + ">"
-                    let closeText = String(characters[tag.closeStart...tag.closeEnd])
                     let hasAttributes = tag.attributesStart < tag.openEnd
-                    emitPair(open: openText, close: closeText, stepBack: closeText.count + (hasAttributes ? 1 : 0))
+                    let closing = tag.closeStart...tag.closeEnd
+                    emitPair([position...(tag.attributesStart - 1), tag.openEnd...tag.openEnd, closing], stepBack: closing.count + (hasAttributes ? 1 : 0))
                     if hasAttributes {
                         try typeRange(tag.attributesStart, tag.openEnd, lineNumber: &lineNumber)
                         emitKey(.right)
@@ -190,7 +226,7 @@ struct KeystrokeCompiler {
                     continue
                 }
                 if let closer = analysis.closerOf[position] {
-                    emitPair(open: String(character), close: String(characters[closer]))
+                    emitPair([position...position, closer...closer], stepBack: 1)
                 } else if analysis.openerOf[position] != nil {
                     if finished(from: position) { done = true; return end }
                     try stepOverPending(String(character), lineNumber: lineNumber)
@@ -198,7 +234,8 @@ struct KeystrokeCompiler {
                     guard character != "\t" else {
                         throw ControlError("unsupported_tab", "line \(lineNumber): a tab outside the indentation cannot be typed, because the editor turns Tab into spaces up to the next stop.")
                     }
-                    emitCharacter(character)
+                    position = emitTarget(at: position)
+                    continue
                 }
                 position += 1
             }

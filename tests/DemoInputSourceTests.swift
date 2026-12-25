@@ -11,6 +11,11 @@ final class DemoInputSourceTests: XCTestCase {
             if failEnglishLookup { throw SessionError.unavailable("no English") }
             return "ABC"
         }
+        var hasPinyin = true
+        func pinyinID() throws -> String {
+            guard hasPinyin else { throw SessionError.unavailable("no pinyin") }
+            return "Pinyin"
+        }
         func select(_ identifier: String) throws {
             selections.append(identifier)
             if identifier == failedSelection { throw SessionError.unavailable("selection failed") }
@@ -48,6 +53,33 @@ final class DemoInputSourceTests: XCTestCase {
         try source.restore()
         XCTAssertEqual(access.current, "Chinese")
         XCTAssertEqual(access.selections, ["ABC", "ABC", "Chinese"])
+    }
+
+    func testFollowsTheLanguageOfTheStepAndRestoresTheOriginal() throws {
+        let access = Access()
+        let source = DemoInputSource(access: access)
+        try source.synchronize(active: true)
+        XCTAssertFalse(source.isCurrent(.chinese))
+        try source.synchronize(active: true, language: .chinese)
+        XCTAssertTrue(source.isCurrent(.chinese))
+        access.current = "Japanese"
+        try source.synchronize(active: true, language: .chinese)
+        try source.synchronize(active: true, language: .english)
+        try source.restore()
+        XCTAssertEqual(access.selections, ["ABC", "Pinyin", "Pinyin", "ABC", "Chinese"])
+    }
+
+    func testPinyinIsRequiredOnlyByScriptsThatTypeChinese() throws {
+        let access = Access()
+        access.hasPinyin = false
+        try access.checkSupport(for: DemoScript(name: "English", actions: [.character("a")]))
+        try DemoInputSource(access: access).synchronize(active: true)
+        let chinese = DemoScript(name: "Chinese", actions: [.switchInput(.chinese), .commit("，", letters: 0)])
+        XCTAssertThrowsError(try access.checkSupport(for: chinese)) { error in
+            XCTAssertEqual((error as? ControlError)?.code, "pinyin_unavailable")
+        }
+        access.hasPinyin = true
+        try access.checkSupport(for: chinese)
     }
 
     func testEveryNewDemoCapturesFreshOriginal() throws {
