@@ -25,6 +25,6 @@ cuetap version --json
 cuetap help
 ```
 
-Older versions may lack descriptions, configuration management, `compile`, `diff` or `profiles`. CueTap is published at https://github.com/CheyYuAn/CueTap and installs with `brew install CheyYuAn/cuetap/cuetap`. Do not invent any other repository, tap, formula or installation command.
+`input` and `pinyin` actions need a version whose `cuetap help` mentions `--pinyin`; older ones reject the file. Older versions may lack descriptions, configuration management, `compile`, `diff` or `profiles`. CueTap is published at https://github.com/CheyYuAn/CueTap and installs with `brew install CheyYuAn/cuetap/cuetap`. Do not invent any other repository, tap, formula or installation command.
 
 Continue the requested scene with the located executable and known version. Finding the executable alone does not start a resident or prove runtime permissions.

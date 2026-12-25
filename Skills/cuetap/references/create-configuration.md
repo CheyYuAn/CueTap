@@ -6,7 +6,7 @@ Follow the [root Skill](../SKILL.md) shared rules. The flow is: write the target
 
 Use the supplied text and editing process. The text can be anything typed by hand: source code, prose, commands, form input. If only the finished text is supplied, state the assumption of sequential typing from the beginning. Ask about cursor movements only when a requested insertion order is ambiguous. Do not invent a writing process the user did not describe.
 
-Tell the user, before compiling, about any difference between what they supplied and what the configuration will type. The common case is characters CueTap cannot send: only the 95 printable ASCII characters, newline and indentation tabs can be typed, so text in any other script, and punctuation like full-width colons and commas, has to be replaced or left out. `cuetap compile` refuses such text and lists every position; say which characters are affected and what you propose, and let the user choose. Do not translate, transliterate, drop or silently substitute anything they wrote. The same applies to a structural change, such as splitting one passage into segments or reordering an insertion: explain it and get agreement.
+Tell the user, before compiling, about any difference between what they supplied and what the configuration will type. The common case is characters CueTap cannot send: only the 95 printable ASCII characters, Chinese characters, full-width Chinese punctuation, newline and indentation tabs can be typed, so emoji and text in any other script have to be replaced or left out. `cuetap compile` refuses such text and lists every position; say which characters are affected and what you propose, and let the user choose. Do not translate, transliterate, drop or silently substitute anything they wrote. The same applies to a structural change, such as splitting one passage into segments or reordering an insertion: explain it and get agreement.
 
 Write each insertion position as its own target text file, exactly as it should appear in the editor, with the target's real indentation. Save these files outside the configurations directory, for example next to the user's project or in a temporary folder, and keep them: `cuetap diff` compares against them after the demo.
 
@@ -32,6 +32,8 @@ cuetap compile --profile vscode-c --output /absolute/path/demo.json --name "Name
 
 Each target file becomes one segment named after the file, in argument order; use one target per insertion position. `--tab-size N` and `--tabs` describe the editor's indentation settings when they are not four spaces. Tag pairing switches on by itself for the HTML family (html, vue, xml, svelte, astro, jsx, tsx, php and others) and `--tags` or `--no-tags` overrides it. `--output` refuses to replace an existing file unless `--force` is given. Write `--name` and `--description` in the user's language, describing the project, page or module and the passage itself, without inventing context.
 
+When the target contains Chinese, the response lists every word once in `pinyin`, with the letters the user will be seen typing. Read the whole list before going on: readings come from the system's Chinese tokenizer and some are wrong, typically 还 on its own as `huan` instead of `hai`, 一行 as `yixing` instead of `yihang`, and polyphones in Traditional Chinese. A wrong reading never changes the text produced, but the audience sees the wrong letters. Compile again with one `--pinyin TEXT=LETTERS` per correction, for example `--pinyin 一行=yihang --pinyin 还=hai`. TEXT is a word as listed or several neighbouring words together; it never matches part of a word. Letters are lowercase without tones, with `v` for ü. Such a configuration can be selected only on a Mac with the Pinyin - Simplified input source enabled; tell the user when it is not.
+
 A successful response looks like this, abbreviated:
 
 ```json
@@ -43,6 +45,7 @@ A successful response looks like this, abbreviated:
     "rulesSource": "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/cpp/language-configuration.json",
     "tabSize": 4, "insertSpaces": true, "tags": false, "actionCount": 371,
     "segments": [{ "name": "guess-number.c", "source": "/Users/me/demo/guess-number.c", "lines": 24, "actions": 371, "droppedTrailingNewline": true }],
+    "pinyin": [],
     "settingsFile": "/Users/me/Library/Application Support/Code/User/settings.json",
     "settings": [
       { "severity": "warning", "key": "editor.autoClosingBrackets", "expected": "\"never\"", "actual": "\"languageDefined\"", "note": "The editor would insert the closing bracket the configuration is about to type." }

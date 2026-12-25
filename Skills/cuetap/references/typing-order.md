@@ -12,6 +12,10 @@ Brackets, parentheses, quotes and braces are typed as two keystrokes and a curso
 int  →  ()  →  left  →  input  →  ()  →  left  →  ""  →  left  →  Guess:   →  right × 3
 ```
 
+## Chinese
+
+Chinese is typed word by word: the pinyin letters, then one press that commits the word. Full-width punctuation is one press per character. The compiler inserts a switch only where the next character needs the other language: English letters and ASCII punctuation, including both halves of a pair or a tag, are typed in English, while spaces, digits, Enter and cursor moves cause no switch. `# 你好 2026` therefore switches once, before 你好.
+
 ## Blocks and indentation
 
 A brace block is opened the same way: `{}`, `left`, whatever belongs on the same line, then Enter. The editor decides what happens next and the compiler follows its rules: VS Code expands `{|}` into three lines with the closing brace below, and when code follows the brace on the same line the C rules pull the new line back out, so the compiler presses Tab once at the start of that line. The closing brace is never typed twice; when the target reaches it, the compiler walks over it with `right` and continues, or simply stops when the rest of the target is exactly what the editor already holds.

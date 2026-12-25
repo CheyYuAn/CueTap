@@ -63,7 +63,7 @@ CueTap intercepts and emits keyboard events, so macOS requires two grants in Sys
 - Accessibility
 - Input Monitoring
 
-While a demo runs, CueTap forces the ABC/U.S. input source so an IME cannot rewrite what gets typed, and restores your own when it stops.
+While a demo runs, CueTap holds the input source its script needs, ABC/U.S. for English and the system's Pinyin - Simplified for Chinese, and restores your own when it stops. Pinyin has to be enabled only for demos that type Chinese.
 
 After an upgrade CueTap may start but ignore the hotkey. Ad-hoc signatures change with every build and macOS treats the new one as a different program, so grant both permissions again. `cuetap doctor` confirms it.
 
@@ -81,7 +81,7 @@ One configuration can hold several segments, for text that belongs in different 
 
 ## Configurations
 
-A configuration lists the actions to emit, as literal text or a named key with an optional repeat count. The named keys are `left`, `right`, `enter`, `tab` and `backspace`.
+A configuration lists the actions to emit, as literal text or a named key with an optional repeat count. The named keys are `left`, `right`, `enter`, `tab` and `backspace`. Chinese adds an input switch and pinyin words, described below.
 
 ```json
 {
@@ -110,7 +110,19 @@ cuetap compile --profile vscode-c --output demo.json main.c
 
 The compiler types every pair as both halves and a step back inside, writes tags as an empty element and fills the attributes in afterwards, leaves indentation to the editor and presses Tab or Backspace only where the editor's own rules would land somewhere else, and steps over closing braces and tags the editor has already placed. It replays the result through a model of the editor before writing anything, and reports the VS Code settings that would break the demo. Profiles are `vscode-<language id>` for every language VS Code defines, from `vscode-c` and `vscode-python` to `vscode-vue` and `vscode-typescriptreact`; their rules are built into the executable, so compiling works without VS Code installed, and an installed VS Code adds the languages its extensions define. `plain` is for anything typed outside a code editor, a terminal, a browser field or a notes app, where indentation has to be typed and nothing closes a bracket for you. Another editor takes `--rules FILE` with a file shaped like VS Code's language-configuration.json. After the demo, `cuetap diff main.c typed.c` reports the first character that differs.
 
-CueTap emits exactly what the configuration says. It does not read your document, predict the cursor or fix indentation. It types the 95 printable ASCII characters plus Enter, Tab, Backspace and the arrow keys, and switches to the ABC input source while a demo runs, so text in other scripts is out of scope.
+### Chinese
+
+Chinese is typed the way a person types it: one press per pinyin letter, with the system's composition and candidate window, then one press that commits the word. Changing between Chinese and English is a step of its own, one press of any key or of the real Chinese/English key. `compile` splits the text into words, inserts the switches and lists the reading it chose for each word. No automatic reading is always right, so check that list and correct a word with `--pinyin`:
+
+```sh
+cuetap compile --profile vscode-python --pinyin 一行=yihang --output demo.json main.py
+```
+
+The text committed is always exactly your text, whatever the candidate window suggests.
+
+### What it does not do
+
+CueTap emits exactly what the configuration says. It does not read your document, predict the cursor or fix indentation. It types the 95 printable ASCII characters, Chinese through pinyin, full-width Chinese punctuation, Enter, Tab, Backspace and the left and right arrow keys. Other scripts and emoji are out of scope.
 
 Indentation stays your editor's job and configurations count on it, so leave auto-indent on and spend a `backspace` action where a line moves back out one level. Turn off whatever types on your behalf: tag completion, bracket and quote completion, and Enter accepting a suggestion all insert characters the configuration is already sending. [editor-setup.md](Skills/cuetap/references/editor-setup.md) lists the settings. Test a new configuration in the editor you will present with.
 

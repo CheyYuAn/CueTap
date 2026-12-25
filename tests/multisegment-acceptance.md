@@ -31,6 +31,16 @@ Use tests/html-demo.json: 38, 38, and 39 actions, ending in hello, world, and cu
 5. Command-left-click the third field, release, and type 39 times. Confirm cuetap. More combination clicks and typing must not restart or advance.
 6. Keep typing right after the last action: nothing may reach the document. About three seconds later the demo turns itself off, the State row reads Off, and ordinary typing and the original input source return without pressing the toggle.
 
+## Chinese input
+
+Compile a file with a Chinese comment and a Chinese string that mixes in English and digits, and select it. Play it in VS Code and in one other application, starting once from ABC and once from Pinyin - Simplified.
+
+1. Each switch step takes one press and the menu bar input source changes with it. Letters must appear in the composition with the candidate window open; note any application where they appear as plain Latin text instead.
+2. The commit press must leave exactly the target word, with no stray letters or extra space, also for words the candidate window ranks differently. Full-width punctuation takes one press each.
+3. At a switch step press the real Chinese/English key instead of an ordinary key, then type on quickly. The step must count once, and the next key must type the character after the switch. Press it at any other step: the input source must return by itself.
+4. Turn the demo off in the middle of a word, and let another run finish. The original input source must return each time.
+5. Compare the file with `cuetap diff`.
+
 ## Real editors and control
 
 Repeat the three segments in three empty files, then with the second file in another editor application. Navigate with ordinary mouse clicks while waiting. Advance-click only inside the intended text area. Waiting allows application changes; switching applications while actually playing still cancels the whole demo.

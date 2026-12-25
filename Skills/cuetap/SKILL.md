@@ -30,7 +30,7 @@ Cross-cutting references: [editor setup](references/editor-setup.md) for the edi
 
 The editor must have nothing that types on the user's behalf and must keep its own automatic indentation. Before the first demo in a given editor, confirm the settings in [editor setup](references/editor-setup.md) with the user; `cuetap compile` checks the VS Code ones it can read and reports the rest for confirmation. Profiles are `vscode-<language id>` for VS Code, the only code editor supported, and `plain` for fields with no editor behaviour such as a terminal, a browser form or a notes app.
 
-Configurations come from `cuetap compile`, never from hand-written or hand-edited action sequences. CueTap sends the 95 printable ASCII characters plus Enter, Tab, Backspace, Left and Right; the compiler refuses anything else, and the agent raises those characters with the user instead of substituting silently. Whenever the configuration will type something different from what the user supplied, say so before compiling and let the user decide.
+Configurations come from `cuetap compile`, never from hand-written or hand-edited action sequences. CueTap sends the 95 printable ASCII characters, Chinese spelled in pinyin, full-width Chinese punctuation, Enter, Tab, Backspace, Left and Right; the compiler refuses anything else, and the agent raises those characters with the user instead of substituting silently. Whenever the configuration will type something different from what the user supplied, say so before compiling and let the user decide.
 
 Reuse tested, unchanged configurations directly. Do not add routine `check`, `doctor`, `validate`, `status` or preview steps before a demo; `doctor` is for reported problems.
 
