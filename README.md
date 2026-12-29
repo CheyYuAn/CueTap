@@ -120,6 +120,8 @@ cuetap compile --profile vscode-python --pinyin 一行=yihang --output demo.json
 
 The text committed is always exactly your text, whatever the candidate window suggests.
 
+To try it, download `html-demo-chinese.json` from [Releases](https://github.com/CheyYuAn/CueTap/releases), run `cuetap load html-demo-chinese.json` with CueTap running, and play it in an `.html` file.
+
 ### What it does not do
 
 CueTap emits exactly what the configuration says. It does not read your document, predict the cursor or fix indentation. It types the 95 printable ASCII characters, Chinese through pinyin, full-width Chinese punctuation, Enter, Tab, Backspace and the left and right arrow keys. Other scripts and emoji are out of scope.

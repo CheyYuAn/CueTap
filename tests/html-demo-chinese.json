@@ -1,0 +1,132 @@
+{
+  "version": 2,
+  "name": "HTML Demo (Chinese)",
+  "description": "Three independent HTML insertions that end in Chinese text typed as pinyin. Meant for an .html file; needs the Pinyin - Simplified input source. Use the advance click between positions or files.",
+  "segments": [
+    {
+      "name": "Segment 1: hello",
+      "description": "The HTML insertion sequence, ending with the Chinese for hello. Position the cursor manually.",
+      "actions": [
+        {
+          "type": "text",
+          "value": "<div></div>"
+        },
+        {
+          "type": "key",
+          "key": "left",
+          "count": 7
+        },
+        {
+          "type": "text",
+          "value": " class:\"body\""
+        },
+        {
+          "type": "key",
+          "key": "right"
+        },
+        {
+          "type": "key",
+          "key": "enter"
+        },
+        {
+          "type": "input",
+          "language": "chinese"
+        },
+        {
+          "type": "pinyin",
+          "letters": "nihao",
+          "text": "你好"
+        }
+      ]
+    },
+    {
+      "name": "Segment 2: world",
+      "description": "The HTML insertion sequence, ending with the Chinese for world. Position the cursor manually.",
+      "actions": [
+        {
+          "type": "text",
+          "value": "<div></div>"
+        },
+        {
+          "type": "key",
+          "key": "left",
+          "count": 7
+        },
+        {
+          "type": "text",
+          "value": " class:\"body\""
+        },
+        {
+          "type": "key",
+          "key": "right"
+        },
+        {
+          "type": "key",
+          "key": "enter"
+        },
+        {
+          "type": "input",
+          "language": "chinese"
+        },
+        {
+          "type": "pinyin",
+          "letters": "shijie",
+          "text": "世界"
+        }
+      ]
+    },
+    {
+      "name": "Segment 3: welcome to CueTap",
+      "description": "The HTML insertion sequence, ending with the Chinese for welcome to CueTap. Position the cursor manually.",
+      "actions": [
+        {
+          "type": "text",
+          "value": "<div></div>"
+        },
+        {
+          "type": "key",
+          "key": "left",
+          "count": 7
+        },
+        {
+          "type": "text",
+          "value": " class:\"body\""
+        },
+        {
+          "type": "key",
+          "key": "right"
+        },
+        {
+          "type": "key",
+          "key": "enter"
+        },
+        {
+          "type": "input",
+          "language": "chinese"
+        },
+        {
+          "type": "pinyin",
+          "letters": "huanying",
+          "text": "欢迎"
+        },
+        {
+          "type": "pinyin",
+          "letters": "shiyong",
+          "text": "使用"
+        },
+        {
+          "type": "text",
+          "value": " "
+        },
+        {
+          "type": "input",
+          "language": "english"
+        },
+        {
+          "type": "text",
+          "value": "CueTap"
+        }
+      ]
+    }
+  ]
+}

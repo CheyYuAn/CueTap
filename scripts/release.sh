@@ -29,6 +29,8 @@ if [[ -z "$TAP_DIR" ]]; then
 fi
 REPO="CheyYuAn/CueTap"
 ARCHIVE="cuetap-$VERSION-macos.tar.gz"
+# An optional example, downloaded on its own: it needs the Pinyin input source, so it is not in the archive.
+CHINESE_EXAMPLE="tests/html-demo-chinese.json"
 
 cd "$ROOT"
 
@@ -65,10 +67,12 @@ echo "    sha256 $SHA"
 echo "==> Publishing release v$VERSION"
 git push origin main
 if [[ -n "$NOTES" ]]; then
-  gh release create "v$VERSION" --repo "$REPO" --title "CueTap $VERSION" --notes-file "$NOTES" "$ROOT/$ARCHIVE"
+  gh release create "v$VERSION" --repo "$REPO" --title "CueTap $VERSION" --notes-file "$NOTES" \
+    "$ROOT/$ARCHIVE" "$ROOT/$CHINESE_EXAMPLE"
 else
   gh release create "v$VERSION" --repo "$REPO" --title "CueTap $VERSION" \
-    --notes "See the README for what CueTap does and how to install it." "$ROOT/$ARCHIVE"
+    --notes "See the README for what CueTap does and how to install it." \
+    "$ROOT/$ARCHIVE" "$ROOT/$CHINESE_EXAMPLE"
 fi
 
 echo "==> Updating the tap"

@@ -51,6 +51,12 @@ final class DemoScriptTests: XCTestCase {
         XCTAssertFalse(try decode(#"[{"type":"text","value":"A"}]"#).usesChinese)
     }
 
+    func testChineseExampleDecodesAndUsesChinese() throws {
+        let script = try DemoScript.load(from: CompileFixture.url("html-demo-chinese.json"))
+        XCTAssertEqual(script.segments.count, 3)
+        XCTAssertTrue(script.segments.allSatisfy(\.usesChinese))
+    }
+
     func testChineseEntriesAreRejectedOutsideTheirLanguageOrShape() {
         let input = #"{"type":"input","language":"chinese"}"#
         for entry in [#"{"type":"text","value":"a"}"#, #"{"type":"text","value":"1,"}"#, input,
