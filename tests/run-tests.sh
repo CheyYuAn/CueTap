@@ -48,7 +48,5 @@ fi
 
 xcodebuild -project CueTap.xcodeproj -scheme CueTap -configuration Release \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData -quiet build
-# Same re-signing as the build script: the entitlement Xcode injects costs the menu bar icon.
-codesign --remove-signature "$source_root/build/products/Release/cuetap"
-codesign --force --sign - "$source_root/build/products/Release/cuetap"
+scripts/sign.sh build/products/Release/cuetap
 printf '\nTests and Release build passed. Executable: %s/build/products/Release/cuetap\n' "$source_root"

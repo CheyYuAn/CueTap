@@ -18,12 +18,8 @@ if pgrep -x cuetap >/dev/null; then
 fi
 xcodebuild -project "$project_dir/CueTap.xcodeproj" -scheme CueTap -configuration Release \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "$project_dir/build/DerivedData" -quiet build
-# Xcode signs the tool with an empty com.apple.application-identifier entitlement, and a process
-# carrying it is never given a menu bar slot: the status item stays invisible while isVisible
-# still reports true. Re-sign ad hoc with no entitlements at all.
 binary="$project_dir/build/products/Release/cuetap"
-codesign --remove-signature "$binary"
-codesign --force --sign - "$binary"
+"$project_dir/scripts/sign.sh" "$binary"
 "$binary" version --json
 printf 'Local executable: %s/build/products/Release/cuetap\n' "$project_dir"
 printf 'Keep html-demo.json beside the executable for first startup. Menu icons use SF Symbols. Not installed to PATH.\n'

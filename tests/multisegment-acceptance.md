@@ -4,20 +4,26 @@ Use tests/html-demo.json: 38, 38, and 39 actions, ending in hello, world, and cu
 
 ## Menu layout
 
-1. Open the menu with the demo off. Top to bottom: State with the toggle shortcut, Next segment with the advance shortcut, Config with the current name and a disclosure button, a separator, Launch at Login with an On/Off badge, Open Configurations Folder in grey, a separator, Stop CueTap (disabled while off) and Quit CueTap.
+1. Open the menu with the demo off. Top to bottom: CueTap with a gear, Press to Start with the toggle shortcut, Next Segment with the advance shortcut, the name of the configuration with an arrow, Open Folder and Quit CueTap. A dashed arrow points at Press to Start. The gear leads to Arrow Hints, Launch at Login, Version and Developer.
 2. Every row's text must start on the same left edge, including the two custom rows and the configuration choices below their icons. Each choice icon must be centred on its name's line, and every name must start at the same x whatever its icon. No checkmark may appear anywhere in the menu.
-3. Long names must end in an ellipsis, never in a cut-off word, and the full name must appear in the tooltip. `Open Configurations Folder` must always read in full.
+3. Long names must end in an ellipsis, never in a cut-off word. Every other row must read in full.
 
 ## Configuration folder and list
 
 1. Expand Config using the native disclosure button on its right. Choices must appear inside the same menu; there must be no side submenu or separate window. Closing and reopening the menu must return to the collapsed form.
-2. Open Configurations Folder and copy a valid JSON there. Reopen the menu and verify it appears without load/import commands. Select it and verify the Config row and the persisted selection after restart.
+2. Choose Open Folder and copy a valid JSON there. Reopen the menu and verify it appears without load/import commands. Select it and verify the name in the menu, the checkmark in the list and the persisted selection after restart.
 3. Add a malformed JSON beside valid files. It must appear disabled with a warning icon and an error tooltip. Valid files must still be selectable. Remove the malformed test file afterward.
 4. While the demo is on, configuration switching is unavailable. Stop the demo and release keys, then confirm switching works again.
 
+## Permissions
+
+1. Switch off Input Monitoring and Accessibility for the program that launches CueTap, then run cuetap start. The icon appears, and the menu lists both, numbered.
+2. Click each row, allow it, and wait two seconds. The list disappears without another command, and the shortcut works.
+3. With CueTap idle, switch Accessibility off. The menu lists it again and typing works everywhere as usual. Switch it back on and confirm that CueTap recovers.
+
 ## Launch at Login
 
-1. Click Launch at Login and confirm the badge turns On and `~/Library/LaunchAgents/com.cuetap.agent.plist` exists. No second cuetap process may start at that moment.
+1. Click the gear, then Launch at Login, and confirm it turns On and `~/Library/LaunchAgents/com.cuetap.agent.plist` exists. No second cuetap process may start at that moment.
 2. Log out and back in: exactly one CueTap must be running, from the path recorded in the property list.
 3. Click it again, confirm the badge turns Off and the file is gone, and that the running process keeps working.
 4. Switch it on, then edit the property list so its program path names a file that does not exist. Reopen the menu: the badge must read Off and `cuetap doctor` must report a `login_item` warning. Quit and start CueTap: the property list must be rewritten for the running executable and the badge must read On again. With a Homebrew installation the recorded path must be the `bin` link, not a versioned `Cellar` directory.

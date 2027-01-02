@@ -83,11 +83,25 @@ struct CommandRunner {
         try LocalControl.send(ControlRequest(command: command, value: value), name: paths.portName)
     }
 
+    /// Running is not the same as able to play. The caller learns what is left to do.
+    private static func explained(_ response: ControlResponse) -> ControlResponse {
+        var response = response
+        guard let status = response.status, !status.ready else { return response }
+        if let failure = status.failure {
+            response.message = "CueTap is running but no longer listens to the keyboard. \(failure)"
+        } else if let access = status.permissions, !access.listen || !access.post {
+            response.message = "CueTap is running but still needs permissions. Click its menu bar icon and follow the numbered steps; it continues by itself once they are granted."
+        } else if status.permissions?.englishInputSource == false {
+            response.message = "CueTap is running but ABC or U.S. is not enabled. Add one in System Settings > Keyboard > Input Sources."
+        }
+        return response
+    }
+
     private func start(_ options: CommandOptions) throws -> ControlResponse {
         do {
             let current = try send("status")
             if options.explicitScript { throw ControlError("already_running", "CueTap is already running. Use load to change configuration.") }
-            return current
+            return Self.explained(current)
         } catch let error as ControlError where error.code == "not_running" { }
         // Validate in this process to give immediate useful errors before launching.
         let settings = try paths.read()
@@ -120,7 +134,7 @@ struct CommandRunner {
             }
             do {
                 let response = try send("status")
-                if response.ok { return response }
+                if response.ok { return Self.explained(response) }
             } catch let error as ControlError where error.code == "not_running" { }
             Thread.sleep(forTimeInterval: 0.05)
         }

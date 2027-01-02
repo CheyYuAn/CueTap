@@ -10,7 +10,7 @@ Live status includes `running`, `pid`, `executable`, `state` (`on`/`off`), `phas
 
 Configuration metadata includes `configurationID`, `configurationName`, `configurationDescription`, and `configurationPath`. The path is the managed copy, not the external source. Multi-segment status adds `segmentCount`, one-based `segmentIndex`, `segmentName`, `segmentPosition` (executed actions in the current segment), `segmentActionCount`, and `advanceShortcut`. `position` remains the total executed action count across segments. In `waiting`, the current segment is the one just completed. `complete` lasts three seconds and then `state` becomes `off` without any command.
 Stopped status can report the saved path and hotkey without full configuration metadata.
-Permissions describe listening, event posting, secure input, and the English input source; `pinyinInputSource` says whether Pinyin - Simplified is enabled and does not affect `ready`. A `check` or `validate` response with `running:false` does not establish that the resident is stopped; use `status` when that fact is needed.
+`failure`, present only when the resident has stopped listening to the keyboard, says why. Permissions describe listening, event posting, secure input, and the English input source; `pinyinInputSource` says whether Pinyin - Simplified is enabled and does not affect `ready`. A `check` or `validate` response with `running:false` does not establish that the resident is stopped; use `status` when that fact is needed.
 
 ## Profiles, compile and diff results
 

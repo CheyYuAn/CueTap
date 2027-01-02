@@ -1,7 +1,7 @@
 <h1 align="center">CueTap</h1>
 
 <p align="center">
-  Press any keys to type your prepared code in a human-like order across apps—no recording needed. All in one tool.
+  Live coding without typos: press any keys, and your prepared code appears.
 </p>
 
 <p align="center">
@@ -26,6 +26,8 @@
   <img src="assets/menu.webp" height="300" alt="The CueTap menu bar item, showing demo state, the advance shortcut, and the configuration list expanding in place">
   <img src="assets/typing.webp" height="300" alt="Three prepared snippets appearing in an editor while the presenter types freely, each one landing where the cursor was placed">
 </p>
+
+CueTap is for live demos, talks and screen recordings. You give it the code or text you want on screen. On stage you press the shortcut and type anything at all, and the prepared text comes out key by key, in the order a person would write it.
 
 - **No rehearsal recording required.** Give CueTap your finished code or text, and it generates the typing steps for your chosen environment. You don't need to type everything once to record a demo.
 - **Code that takes shape like it does in real life.** CueTap can type both brackets, move the cursor back inside to fill them, or create an empty tag before adding its attributes. These are the kinds of steps people take when writing code, making the demo feel more like real coding. CueTap generates them from your finished code—without a recording, a capability many similar tools don't offer.
@@ -58,14 +60,18 @@ cd CueTap && Skills/cuetap/scripts/build-local.sh "$PWD"
 
 ## Permissions
 
-CueTap intercepts and emits keyboard events, so macOS requires two grants in System Settings under Privacy & Security. Give them to whatever launches CueTap, Terminal included. With `Launch at Login` switched on in the menu, macOS starts `cuetap` on its own, so the grants go to `cuetap` itself; if it does not appear after login, `~/Library/Logs/CueTap/runtime.log` says why.
+CueTap intercepts and emits keyboard events, so macOS requires two grants in System Settings under Privacy & Security:
 
-- Accessibility
 - Input Monitoring
+- Accessibility
+
+Run `cuetap start` and click the icon in the menu bar. What is still missing is listed at the top, numbered; click each row and allow it. CueTap notices and carries on by itself, without another command.
+
+The grants belong to whatever launched CueTap. Started from Terminal, that is Terminal. With Launch at Login, behind the gear in the menu, macOS starts `cuetap` on its own and the grants go to `cuetap` itself.
 
 While a demo runs, CueTap holds the input source its script needs, ABC/U.S. for English and the system's Pinyin - Simplified for Chinese, and restores your own when it stops. Pinyin has to be enabled only for demos that type Chinese.
 
-After an upgrade CueTap may start but ignore the hotkey. Ad-hoc signatures change with every build and macOS treats the new one as a different program, so grant both permissions again. `cuetap doctor` confirms it.
+Releases after 0.5.1 are signed with the same certificate every time, so the grants survive upgrades from then on. The first upgrade to one of them needs both grants once more, because earlier versions were signed differently each time. `cuetap doctor` tells what is missing.
 
 ## Usage
 
@@ -73,11 +79,13 @@ After an upgrade CueTap may start but ignore the hotkey. Ad-hoc signatures chang
 cuetap start
 ```
 
-The icon appears in the menu bar and the bundled example loads. Open `tests/test.html` in an editor, put the cursor where the text belongs, press Command-Shift-R, and type anything.
+The icon appears in the menu bar and the bundled example loads. The menu shows the shortcuts and the configurations, and a dashed arrow points at what to do next; Arrow Hints, behind the gear, turns it off. It speaks English, Simplified Chinese and Traditional Chinese and follows your system. Open `tests/test.html` in an editor, put the cursor where the text belongs, press Command-Shift-R, and type anything.
 
 One configuration can hold several segments, for text that belongs in different places. At the end of a segment CueTap keeps swallowing keystrokes while you navigate with the mouse, across files and applications. Command-click where the next segment starts and typing resumes there. After the last segment the keyboard stays locked for three seconds, absorbing keys pressed a beat too late, then the demo stops itself.
 
 `cuetap stop` ends a demo, `cuetap quit` shuts the process down.
+
+If macOS cuts CueTap off from the keyboard, the demo ends, the icon stays, and the menu says what happened and offers a restart.
 
 ## Configurations
 
@@ -146,4 +154,4 @@ No network connections, and keystrokes are never logged. `~/Library/Logs/CueTap/
 
 ## License
 
-MIT. The bundled editor rule files are Microsoft's and the Vue team's, under their own MIT licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+MIT. The bundled editor rule files are Microsoft's and the Vue team's, under their own MIT licenses, and the gear icon is from [Phosphor Icons](https://phosphoricons.com), also MIT; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

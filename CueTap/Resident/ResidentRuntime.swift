@@ -12,6 +12,9 @@ final class ResidentRuntime {
     private let session: KeyboardSession
     private var server: LocalControl?
     private var menu: StatusMenu?
+    private var hints: MenuHints?
+    private var isQuitting = false
+    private lazy var watch = PermissionWatch(executable: executable) { [weak self] in self?.restart() }
 
     init(options: CommandOptions, executable: URL, paths: RuntimePaths) throws {
         self.paths = paths
@@ -43,7 +46,89 @@ final class ResidentRuntime {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        menu = try StatusMenu(
+        // This also migrates a legacy external path and imports the bundled default once.
+        let selection = try ConfigurationStore(paths: paths).select(initialFile, from: scriptURL, settings: settings)
+        scriptURL = selection.url
+        settings = selection.settings
+        // An upgrade can leave Launch at Login naming an executable that is gone.
+        do { try LoginItem(executable: executable, paths: paths).repair() }
+        catch { Self.log("could not refresh Launch at Login: \(error)") }
+
+        let actions = menuActions()
+        let menu = try MainActor.assumeIsolated { try StatusMenu(actions: actions) }
+        self.menu = menu
+        session.onChange = { [weak self] in self?.refreshMenu() }
+        session.onStop = { [weak self] failed in
+            guard let self, failed, !self.isQuitting else { return Self.leave() }
+            // Nothing is intercepted any more. The icon stays and says so, instead of vanishing.
+            Self.log(self.session.failure ?? "the keyboard session ended")
+            self.refreshMenu()
+        }
+        if missingSteps().contains(where: { $0 != .englishInput }) {
+            Self.log("waiting for permissions; the menu bar item leads to them")
+        } else {
+            do { try session.start() }
+            catch { session.stop(reason: String(describing: error)) }
+        }
+        let hints = MainActor.assumeIsolated { MenuHints(menu: menu) }
+        self.hints = hints
+        refreshMenu()
+        print("Loaded: \(script.name), \(script.actions.count) actions.\nFile: \(scriptURL.path)")
+        app.run()
+        removeMenu()
+        server = nil
+    }
+
+    private static func log(_ message: String) {
+        FileHandle.standardError.write(Data("CueTap: \(message)\n".utf8))
+    }
+
+    private static func leave() {
+        let app = NSApplication.shared
+        app.stop(nil)
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                          windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+            app.postEvent(event, atStart: true)
+        }
+    }
+
+    private func quit() {
+        isQuitting = true
+        session.stop()
+    }
+
+    /// The same process starts over, which is the only way to be sure the system's new answer about
+    /// permissions counts. The configuration in use is in the settings by now.
+    private func restart() {
+        guard !isQuitting, session.state == .off else { return }
+        isQuitting = true
+        session.onStop = nil
+        session.onChange = nil
+        session.stop()
+        removeMenu()
+        server = nil
+        let path = LoginItem(executable: executable, paths: paths).launchPath.path
+        var arguments: [UnsafeMutablePointer<CChar>?] = [strdup(path), strdup("serve"), nil]
+        execv(path, &arguments)
+        Self.log("could not restart: \(String(cString: strerror(errno)))")
+        exit(1)
+    }
+
+    private func missingSteps() -> [SetupStep] { SetupStep.missing(in: Self.permissions()) }
+
+    private func perform(_ step: SetupStep) {
+        if step == .englishInput || settings.requestedPermissions.contains(step.rawValue) {
+            step.openSystemSettings()
+        } else {
+            settings.requestedPermissions.append(step.rawValue)
+            do { try paths.save(settings) } catch { Self.log("\(error)") }
+        }
+        step.request()
+        if step != .englishInput { watch.start() }
+    }
+
+    private func menuActions() -> StatusMenu.Actions {
+        StatusMenu.Actions(
             configurations: { [weak self] in
                 guard let self else { return [] }
                 return try ConfigurationStore(paths: self.paths).list(selectedPath: self.scriptURL.path)
@@ -62,48 +147,45 @@ final class ResidentRuntime {
                 return LoginItem(executable: self.executable, paths: self.paths).isEnabled
             },
             setLogin: { [weak self] enabled in
-                guard let self else { return .failure(ControlError("shutting_down", "CueTap is shutting down.")) }
-                do {
-                    try LoginItem(executable: self.executable, paths: self.paths).setEnabled(enabled)
-                    return ControlResponse(message: enabled ? "CueTap starts at login." : "CueTap no longer starts at login.")
-                } catch { return .failure(error) }
+                guard let self else { return false }
+                do { try LoginItem(executable: self.executable, paths: self.paths).setEnabled(enabled) }
+                catch { Self.log("Launch at Login: \(error)"); return false }
+                return true
             },
-            stop: { [weak self] in
+            setHints: { [weak self] enabled in
                 guard let self else { return }
-                _ = self.handle(ControlRequest(command: "stop"))
+                self.settings.arrowHints = enabled
+                do { try self.paths.save(self.settings) } catch { Self.log("\(error)") }
+                self.refreshMenu()
             },
-            quit: { [weak self] in self?.session.stop() })
-        session.onChange = { [weak self] in self?.refreshMenu() }
-        session.onStop = {
-            app.stop(nil)
-            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
-                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
-                app.postEvent(event, atStart: true)
-            }
-        }
-        try session.start()
-        do {
-            // This also migrates a legacy external path and imports the bundled default once.
-            let selection = try ConfigurationStore(paths: paths).select(initialFile, from: scriptURL, settings: settings)
-            scriptURL = selection.url
-            settings = selection.settings
-        } catch { session.stop(); throw error }
-        // An upgrade can leave Launch at Login naming an executable that is gone.
-        do { try LoginItem(executable: executable, paths: paths).repair() }
-        catch { FileHandle.standardError.write(Data("CueTap: could not refresh Launch at Login: \(error)\n".utf8)) }
-        refreshMenu()
-        print("Loaded: \(script.name), \(script.actions.count) actions.\nFile: \(scriptURL.path)")
-        app.run()
-        menu = nil
-        server = nil
-        if let failure = session.failure { throw ControlError("runtime_failed", failure) }
+            perform: { [weak self] in self?.perform($0) },
+            stop: { [weak self] in _ = self?.handle(ControlRequest(command: "stop")) },
+            restart: { [weak self] in self?.restart() },
+            quit: { [weak self] in self?.quit() },
+            opened: { [weak self] in
+                guard let self else { return }
+                // Permissions change without notice, so they are looked at again each time.
+                self.refreshMenu()
+                if self.missingSteps().contains(where: { $0 != .englishInput }) { self.watch.ask() }
+            })
     }
 
     private func refreshMenu() {
-        menu?.update(active: session.state != .off, name: script.name,
-                     segment: session.segmentIndex + 1, count: script.segments.count,
-                     hotkey: settings.hotkey, advance: settings.advanceShortcut,
-                     canSelect: session.state == .off)
+        let state = StatusMenu.State(
+            isActive: session.state != .off, name: script.name,
+            segment: session.segmentIndex + 1, segmentCount: script.segments.count,
+            hotkey: settings.hotkey, advance: settings.advanceShortcut,
+            missing: missingSteps(), failure: session.failureKind, areHintsOn: settings.arrowHints)
+        MainActor.assumeIsolated {
+            menu?.show(state)
+            hints?.update()
+        }
+    }
+
+    private func removeMenu() {
+        MainActor.assumeIsolated { menu?.remove() }
+        hints = nil
+        menu = nil
     }
 
     private func status() -> RuntimeStatus {
@@ -118,7 +200,7 @@ final class ResidentRuntime {
                              position: session.position, hotkey: settings.hotkey, permissions: permissions,
                              advanceShortcut: settings.advanceShortcut, segmentCount: script.segments.count,
                              segmentIndex: session.segmentIndex + 1, segmentName: session.segmentName,
-                             segmentPosition: session.segmentPosition, segmentActionCount: session.segmentActionCount)
+                             segmentPosition: session.segmentPosition, segmentActionCount: session.segmentActionCount, failure: session.failure)
     }
 
     /// Refuses a configuration this Mac cannot type before anything is saved or switched.
@@ -194,7 +276,7 @@ final class ResidentRuntime {
             case "stop": try session.stopDemo()
             case "quit":
                 // Reply before stopping AppKit's event loop.
-                DispatchQueue.main.async { [weak self] in self?.session.stop() }
+                DispatchQueue.main.async { [weak self] in self?.quit() }
             default: throw ControlError("unknown_command", "Unknown control command.")
             }
             return ControlResponse(message: request.command == "quit" ? "Quit request accepted." : "Operation completed.", status: status())

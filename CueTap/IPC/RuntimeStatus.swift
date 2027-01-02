@@ -31,4 +31,6 @@ struct RuntimeStatus: Codable {
     var segmentName: String?
     var segmentPosition: Int = 0
     var segmentActionCount: Int = 0
+    /// Why the resident no longer listens to the keyboard. Absent while all is well.
+    var failure: String?
 }

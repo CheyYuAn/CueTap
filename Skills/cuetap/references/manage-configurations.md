@@ -6,7 +6,7 @@ Follow the [root Skill](../SKILL.md) shared rules. For creating or changing acti
 
 Configurations live as UTF-8 JSON files directly in `~/Library/Application Support/CueTap/configurations/`. A file placed there is discovered without any import command; create the directory when saving a first configuration if needed, write complete files atomically, and do not overwrite unrelated files. Only regular `.json` files directly inside the folder are listed; symbolic links and nested folders are ignored. An invalid file appears in the menu list disabled with a warning icon and the error as its tooltip, and does not hide valid ones.
 
-In the menu, the disclosure button on the Config row expands the list in place; opening the menu again or expanding the section rescans the folder. Selecting an entry uses the same operation as `config use`, persists across restarts, and is available only while the demo is off with keys and the left mouse button released. Nothing is selected or reloaded automatically when a file changes; select or reload while off to pick up an edit.
+In the menu, a click on the row with the configuration's name unfolds the list in place, with a checkmark at the one in use; opening the menu again or expanding the section rescans the folder. Selecting an entry uses the same operation as `config use`, persists across restarts, and is available only while the demo is off with keys and the left mouse button released. Nothing is selected or reloaded automatically when a file changes; select or reload while off to pick up an edit.
 
 ## Find and select
 

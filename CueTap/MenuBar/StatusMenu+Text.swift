@@ -9,11 +9,11 @@ extension StatusMenu {
         let text = (probe as NSString).size(withAttributes: [.font: font]).width
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: probe, action: nil, keyEquivalent: ""))
-        return min(max(menu.size.width - text - Metrics.titleInset, 10), 30)
+        return min(max(menu.size.width - text - MenuRowMetrics.titleInset, 10), 30)
     }
 
     func width(of text: String, font: NSFont? = nil) -> CGFloat {
-        (text as NSString).size(withAttributes: [.font: font ?? label.font ?? NSFont.menuFont(ofSize: 0)]).width
+        (text as NSString).size(withAttributes: [.font: font ?? NSFont.menuFont(ofSize: 0)]).width
     }
 
     /// Tail truncation with an ellipsis, so a long name is shortened here rather than by AppKit,

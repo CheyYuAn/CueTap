@@ -34,9 +34,14 @@ final class KeyboardSession {
     private var leftButtonDown = false
     private var normalizeLeftRelease = false
     private var physicalFlags: CGEventFlags = []
+    /// What went wrong, in the terms a person can act on. The words are in `failure`.
+    enum FailureKind { case keyboard, inputSource }
+
     private(set) var failure: String?
+    private(set) var failureKind: FailureKind?
     var onChange: (() -> Void)?
-    var onStop: (() -> Void)?
+    /// True when the session ended by itself and not because someone asked.
+    var onStop: ((_ failed: Bool) -> Void)?
     var state: DemoController.State { controller.state }
     var position: Int { controller.position }
     var canReconfigure: Bool { controller.canReconfigure && !leftButtonIsDown && Self.modifiers(physicalFlags).isEmpty }
@@ -123,7 +128,7 @@ final class KeyboardSession {
                 // The notice in the callback may not have been read yet; an idle resident gets the
                 // same second chance here, and a demo in flight ends either way.
                 guard self.controller.state == .off, self.recoverTaps() else {
-                    self.stop(reason: "Keyboard monitoring stopped. CueTap has exited. Check permissions before restarting.")
+                    self.stop(reason: "Keyboard monitoring stopped. Check permissions, then restart CueTap from its menu.")
                     return
                 }
             }
@@ -140,7 +145,7 @@ final class KeyboardSession {
             self.syncCompletionLock()
             self.syncPointerTap()
             do { try self.inputSource.synchronize(active: self.controller.state != .off, language: self.controller.language) }
-            catch { self.stop(reason: "Input-source control failed. CueTap has stopped: \(error)") }
+            catch { self.stop(reason: "Input-source control failed. CueTap has stopped: \(error)", kind: .inputSource) }
         }
         RunLoop.main.add(watchdog!, forMode: .common)
         for number in [SIGINT, SIGTERM, SIGHUP] {
@@ -171,7 +176,7 @@ final class KeyboardSession {
         output.synchronizeModifiers(CGEventSource.flagsState(.hidSystemState), proxy: nil)
         syncPointerTap()
         do { try inputSource.restore() }
-        catch { stop(reason: String(describing: error)); throw error }
+        catch { stop(reason: String(describing: error), kind: .inputSource); throw error }
         onChange?()
     }
 
@@ -341,7 +346,7 @@ final class KeyboardSession {
         syncPointerTap()
         output.synchronizeModifiers(physicalFlags, proxy: proxy)
         do { try inputSource.restore() }
-        catch { stop(reason: "\(error)") }
+        catch { stop(reason: "\(error)", kind: .inputSource) }
         onChange?()
     }
 
@@ -355,8 +360,8 @@ final class KeyboardSession {
         return result
     }
 
-    func stop(reason: String? = nil) {
-        if let reason { failure = reason }
+    func stop(reason: String? = nil, kind: FailureKind = .keyboard) {
+        if let reason { failure = reason; failureKind = kind }
         controller.cancel()
         completionLock.cancel()
         do { try inputSource.restore() }
@@ -366,7 +371,7 @@ final class KeyboardSession {
         if let pointerTap { CGEvent.tapEnable(tap: pointerTap, enable: false) }
         cleanUp()
         onChange?()
-        if let onStop { onStop() } else { CFRunLoopStop(CFRunLoopGetMain()) }
+        if let onStop { onStop(reason != nil) } else { CFRunLoopStop(CFRunLoopGetMain()) }
     }
 
     private func cleanUp() {
@@ -376,6 +381,8 @@ final class KeyboardSession {
         watchdog?.invalidate()
         if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         signalSources.forEach { $0.cancel() }
+        // The process may outlive the session, and must still go when it is told to.
+        if !signalSources.isEmpty { [SIGINT, SIGTERM, SIGHUP].forEach { signal($0, SIG_DFL) } }
         if let tap { CFMachPortInvalidate(tap) }
         if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
         if let pointerTap { CFMachPortInvalidate(pointerTap) }

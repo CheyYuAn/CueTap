@@ -58,6 +58,9 @@ echo "==> Building"
 BUILT=$("$ROOT/build/products/Release/cuetap" version --json | /usr/bin/python3 -c 'import sys,json; print(json.load(sys.stdin)["version"])')
 [[ "$BUILT" == "$VERSION" ]] || { echo "the binary reports $BUILT, expected $VERSION; change ControlResponse.version first" >&2; exit 1; }
 
+# An ad hoc signature would cost every user their permissions once more.
+"$ROOT/scripts/sign.sh" "$ROOT/build/products/Release/cuetap" --require-identity
+
 echo "==> Packaging $ARCHIVE"
 rm -f "$ROOT/$ARCHIVE"
 tar -czf "$ROOT/$ARCHIVE" -C "$ROOT/build/products/Release" cuetap html-demo.json
