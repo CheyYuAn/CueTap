@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="version 0.5.1" src="https://img.shields.io/badge/version-0.5.1-brightgreen">
+  <img alt="version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-brightgreen">
   <img alt="macOS 26.3+" src="https://img.shields.io/badge/macOS-26.3%2B-lightgrey">
   <img alt="no network" src="https://img.shields.io/badge/network-none-informational">
   <a href="https://github.com/CheyYuAn/CueTap/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/CheyYuAn/CueTap?cacheSeconds=600"></a>
@@ -71,7 +71,7 @@ The grants belong to whatever launched CueTap. Started from Terminal, that is Te
 
 While a demo runs, CueTap holds the input source its script needs, ABC/U.S. for English and the system's Pinyin - Simplified for Chinese, and restores your own when it stops. Pinyin has to be enabled only for demos that type Chinese.
 
-Releases after 0.5.1 are signed with the same certificate every time, so the grants survive upgrades from then on. The first upgrade to one of them needs both grants once more, because earlier versions were signed differently each time. `cuetap doctor` tells what is missing.
+From 0.6.0 on, every release is signed with the same certificate, so the grants survive upgrades. Coming from an earlier version, grant both once more, because those were signed differently each time. `cuetap doctor` tells what is missing.
 
 ## Usage
 

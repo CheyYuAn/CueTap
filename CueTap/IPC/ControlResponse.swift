@@ -1,7 +1,7 @@
 import Foundation
 
 struct ControlResponse: Codable {
-    static let version = "0.5.1"
+    static let version = "0.6.0"
     var ok = true
     var version = Self.version
     var protocolVersion = 1

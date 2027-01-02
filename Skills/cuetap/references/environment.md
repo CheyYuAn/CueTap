@@ -18,7 +18,7 @@ VS Code is not a dependency of the executable. `cuetap compile` carries the rule
 
 ## Compatibility and distribution
 
-This Skill targets CLI 0.5.x, control protocol 1 and configuration formats 1 and 2. For an unknown or changed installation, inspect:
+This Skill targets CLI 0.6.x, control protocol 1 and configuration formats 1 and 2. For an unknown or changed installation, inspect:
 
 ```sh
 cuetap version --json
